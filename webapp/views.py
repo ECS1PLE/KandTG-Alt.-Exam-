@@ -4,14 +4,14 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from app.presentation import LABELS
 from core.errors import GraphError, require
-from methods.solvers import solve
-from storage.json_io import decode_document, load_document
+from methods.solvers import DEFAULTS, calculation_events, solve
+from storage.json_io import decode_document, export_document, load_document
 
 
 def response(value, status=200):
@@ -39,7 +39,7 @@ def body(request):
 
 @require_GET
 def index(request):
-    return render(request, 'index.html', {'labels': LABELS})
+    return render(request, 'index.html', {'labels': LABELS, 'defaults': DEFAULTS})
 
 
 @require_GET
@@ -84,3 +84,36 @@ def not_found(request, exception=None):
 
 def server_error(request):
     return response({'error': {'code': 'SERVER_ERROR', 'message': 'Внутренняя ошибка сервера.', 'path': '$'}}, 500)
+
+
+@require_POST
+@errors
+def events(request):
+    data = body(request)
+    graph, _ = decode_document(data.get('document'))
+
+    def stream():
+        try:
+            for message in calculation_events(graph, data.get('method', 'exact'),
+                                              data.get('parameters'), data.get('start_id')):
+                yield json.dumps(message, ensure_ascii=False, allow_nan=False) + '\n'
+        except GraphError as error:
+            yield json.dumps({'error': error.to_dict()}, ensure_ascii=False) + '\n'
+
+    return StreamingHttpResponse(stream(), content_type='application/x-ndjson')
+
+
+@require_POST
+@errors
+def export(request):
+    return response(export_document(body(request)))
+
+
+@require_GET
+def asset(request, name):
+    if name not in ('app.js', 'app.css'):
+        raise Http404
+    path = settings.BASE_DIR / 'webapp' / 'build' / name
+    if not path.is_file():
+        raise Http404
+    return FileResponse(path.open('rb'), content_type='text/javascript' if name.endswith('.js') else 'text/css')

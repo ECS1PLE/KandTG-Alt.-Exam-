@@ -73,79 +73,91 @@ def horizon_steps(graph, transitions, horizon):
             q = {v.id: (q[v.id] if v.role != 'ordinary' else fsum(w * q[t] for t, w in transitions[v.id])) for v in graph.vertices}
 
 
-def solve(graph: Graph, method='exact', parameters=None, start_id=None, emit=None, cancel=None):
+def relaxation_events(graph, parameters, start_id):
+    system = build_system(graph)
+    reference = exact_probabilities(graph, system)
+    values = {v.id: system.boundary.get(v.id, 0.0) for v in graph.vertices}
+    error = max(abs(values[key] - reference[key]) for key in values)
+    yield {'event': {'iteration': 0, 'probabilities': values.copy(), 'max_abs_error': error, 'max_delta': 0.0}}
+    iteration = 0
+    while error > parameters['tolerance'] and iteration < parameters['max_iterations']:
+        delta = 0.0
+        for key in system.unknowns:
+            value = fsum(p * values[target] for target, p in system.transitions[key])
+            delta = max(delta, abs(value - values[key]))
+            values[key] = value
+        iteration += 1
+        error = max(abs(values[key] - reference[key]) for key in values)
+        yield {'event': {'iteration': iteration, 'probabilities': values.copy(), 'max_abs_error': error, 'max_delta': delta}}
+    return {'P': values[start_id], 'probabilities': values, 'reference': reference,
+              'converged': error <= parameters['tolerance'], 'iterations': iteration, 'max_abs_error': error}
 
+
+def monte_carlo_events(graph, parameters, start_id):
+    transitions = normalize_weights(graph)
+    random = Random(parameters['seed'])
+    counts = {'P': 0, 'Q': 0, 'U': 0}
+    for trial in range(1, parameters['samples'] + 1):
+        current = start_id
+        for step in range(parameters['max_steps'] + 1):
+            role = graph.by_id[current].role
+            if role != 'ordinary':
+                counts['P' if role == 'green' else 'Q'] += 1
+                break
+            outgoing = transitions[current]
+            if step == parameters['max_steps'] or not outgoing:
+                counts['U'] += 1
+                break
+            threshold, cumulative = random.random(), 0.0
+            current = outgoing[-1][0]
+            for target, probability in outgoing:
+                cumulative += probability
+                if threshold < cumulative:
+                    current = target
+                    break
+        if trial % parameters['batch_size'] == 0 or trial == parameters['samples']:
+            yield {'event': {'trials': trial, **{key: count / trial for key, count in counts.items()}}}
+
+    for _, finite in horizon_steps(graph, transitions, parameters['max_steps']):
+        pass
+    result = {key: count / parameters['samples'] for key, count in counts.items()}
+    result.update({'trials': parameters['samples'], 'counts': counts,
+                   'finite_horizon_P': finite[start_id]['P'],
+                   'abs_error': abs(result['P'] - finite[start_id]['P'])})
+    return result
+
+
+def calculation_events(graph: Graph, method='exact', parameters=None, start_id=None):
     parameters = validate_parameters(method, parameters)
     start_id = graph.start_id if start_id is None else start_id
     require(type(start_id) is str and start_id in graph.by_id, 'INVALID_START',
             'Для расчёта выберите существующую стартовую вершину.', 'start_id')
-    history = []
+    if method == 'exact':
+        probabilities = exact_probabilities(graph)
+        result = {'P': probabilities[start_id], 'probabilities': probabilities}
+    elif method == 'relaxation':
+        result = yield from relaxation_events(graph, parameters, start_id)
+    elif method == 'monte_carlo':
+        result = yield from monte_carlo_events(graph, parameters, start_id)
+    else:
+        for step, values in horizon_steps(graph, normalize_weights(graph), parameters['T']):
+            yield {'event': {'step': step, 'by_vertex': values}}
+        result = {**values[start_id], 'by_vertex': values}
+    yield {'completed': {'method': method, 'start_id': start_id, 'parameters': parameters,
+                         'graph_revision': graph.revision, 'result': result}}
 
-    def record(item):
+
+def solve(graph: Graph, method='exact', parameters=None, start_id=None, emit=None, cancel=None):
+    history = []
+    for message in calculation_events(graph, method, parameters, start_id):
         if cancel and cancel():
             raise GraphError('CANCELLED', 'Расчёт отменён.')
-        history.append(item)
+        if 'completed' in message:
+            return {**message['completed'], 'history': history}
+        event = message['event']
+        history.append(event)
         if emit:
-            emit(item)
-
-    if method in ('exact', 'relaxation'):
-        system = build_system(graph)
-        reference = exact_probabilities(graph, system)
-        if method == 'exact':
-            result = {'P': reference[start_id], 'probabilities': reference}
-        else:
-            values = {v.id: system.boundary.get(v.id, 0.0) for v in graph.vertices}
-            error = max(abs(values[key] - reference[key]) for key in values)
-            record({'iteration': 0, 'probabilities': values.copy(), 'max_abs_error': error, 'max_delta': 0.0})
-            iteration = 0
-            while error > parameters['tolerance'] and iteration < parameters['max_iterations']:
-                delta = 0.0
-                for key in system.unknowns:
-                    value = fsum(p * values[target] for target, p in system.transitions[key])
-                    delta = max(delta, abs(value - values[key]))
-                    values[key] = value
-                iteration += 1
-                error = max(abs(values[key] - reference[key]) for key in values)
-                record({'iteration': iteration, 'probabilities': values.copy(), 'max_abs_error': error, 'max_delta': delta})
-            result = {'P': values[start_id], 'probabilities': values, 'reference': reference,
-                      'converged': error <= parameters['tolerance'], 'iterations': iteration, 'max_abs_error': error}
-    elif method == 'finite_horizon':
-        for step, values in horizon_steps(graph, normalize_weights(graph), parameters['T']):
-            record({'step': step, 'by_vertex': values})
-        result = {**values[start_id], 'by_vertex': values}
-    else:
-        transitions = normalize_weights(graph)
-        random = Random(parameters['seed'])
-        counts = {'P': 0, 'Q': 0, 'U': 0}
-        for trial in range(1, parameters['samples'] + 1):
-            current = start_id
-            for step in range(parameters['max_steps'] + 1):
-                role = graph.by_id[current].role
-                if role != 'ordinary':
-                    counts['P' if role == 'green' else 'Q'] += 1
-                    break
-                outgoing = transitions[current]
-                if step == parameters['max_steps'] or not outgoing:
-                    counts['U'] += 1
-                    break
-                threshold, cumulative = random.random(), 0.0
-                current = outgoing[-1][0]
-                for target, probability in outgoing:
-                    cumulative += probability
-                    if threshold < cumulative:
-                        current = target
-                        break
-            if trial % parameters['batch_size'] == 0 or trial == parameters['samples']:
-                record({'trials': trial, **{key: count / trial for key, count in counts.items()}})
-
-        for _, finite in horizon_steps(graph, transitions, parameters['max_steps']):
-            pass
-        result = {key: count / parameters['samples'] for key, count in counts.items()}
-        result.update({'trials': parameters['samples'], 'counts': counts,
-                       'finite_horizon_P': finite[start_id]['P'],
-                       'abs_error': abs(result['P'] - finite[start_id]['P'])})
-    return {'method': method, 'start_id': start_id, 'parameters': parameters,
-            'graph_revision': graph.revision, 'result': result, 'history': history}
+            emit(event)
 
 
 class NumericalSolver:

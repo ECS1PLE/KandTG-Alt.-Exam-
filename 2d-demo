@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "graph": {
+    "dimension": 2,
+    "revision": 4,
+    "kind": "lattice",
+    "vertices": [
+      {
+        "id": "v0",
+        "role": 0,
+        "coordinates": [
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": "v1",
+        "role": 2,
+        "coordinates": [
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "id": "v2",
+        "role": 0,
+        "coordinates": [
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "id": "v3",
+        "role": 1,
+        "coordinates": [
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "source_id": "v0",
+        "target_id": "v1",
+        "weight": 1
+      },
+      {
+        "source_id": "v1",
+        "target_id": "v0",
+        "weight": 1
+      },
+      {
+        "source_id": "v0",
+        "target_id": "v2",
+        "weight": 1
+      },
+      {
+        "source_id": "v2",
+        "target_id": "v0",
+        "weight": 1
+      },
+      {
+        "source_id": "v1",
+        "target_id": "v3",
+        "weight": 1
+      },
+      {
+        "source_id": "v3",
+        "target_id": "v1",
+        "weight": 1
+      },
+      {
+        "source_id": "v2",
+        "target_id": "v3",
+        "weight": 1
+      },
+      {
+        "source_id": "v3",
+        "target_id": "v2",
+        "weight": 1
+      }
+    ],
+    "start_id": "v0"
+  },
+  "run": {
+    "method": "finite_horizon",
+    "parameters": {
+      "T": 1
+    }
+  }
+}

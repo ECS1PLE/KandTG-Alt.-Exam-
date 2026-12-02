@@ -49,7 +49,8 @@ class FormatTests(unittest.TestCase):
             save_document(path, document)
             vertices = json.loads(path.read_text())['graph']['vertices']
             self.assertEqual([v['role'] for v in vertices], [0, 1, 2])
-            self.assertEqual(vertices[0]['id'], '0')
+            self.assertEqual([v['id'] for v in vertices], [0, 1, 2])
+            self.assertEqual(vertices[0]['name'], '0')
         for role in (-1, 3, True, 1.0, '1', 'blue', None, [], {}):
             with self.subTest(role=role), self.assertRaises(GraphError):
                 Graph(vertices=(Vertex('x', role=role),))
@@ -200,5 +201,6 @@ class ProbabilityTests(unittest.TestCase):
                 self.assertEqual(process.returncode,0,process.stderr)
                 run = json.loads(path.read_text())['run']
                 self.assertEqual(run['method'],method)
-                self.assertEqual(run['start_id'],'s')
+                self.assertEqual(run['start_id'],0)
+                self.assertEqual(load_document(path)[1]['run']['start_id'], 's')
                 self.assertIn('P',run['result'])

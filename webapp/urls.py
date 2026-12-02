@@ -7,6 +7,9 @@ urlpatterns = [
     path('api/examples/<str:name>/', views.example),
     path('api/graph/validate/', views.validate),
     path('api/run/', views.run),
+    path('api/run/events/', views.events),
+    path('api/graph/export/', views.export),
+    path('assets/<str:name>', views.asset),
 ]
 
 handler404 = views.not_found

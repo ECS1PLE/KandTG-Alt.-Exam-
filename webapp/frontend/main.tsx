@@ -1,0 +1,360 @@
+import * as ui from "./ui";
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { json, events, describe, download } from "./api";
+import { Editor } from "./Editor";
+import { GraphPanel } from "./Graph";
+import { Results } from "./Results";
+import type {
+  Completed,
+  DocumentResponse,
+  GraphDocument,
+  Method,
+  Step,
+} from "./types";
+
+const settings = <T,>(id: string): T =>
+  JSON.parse(document.getElementById(id)!.textContent!);
+const defaults = settings<Record<Method, Record<string, number>>>("defaults"),
+  labels = settings<Record<string, string>>("labels");
+const methods: Record<Method, string> = {
+  exact: "Эталонный расчёт",
+  relaxation: "Последовательная релаксация",
+  monte_carlo: "Монте-Карло",
+  finite_horizon: "Конечный горизонт",
+};
+interface Output {
+  history: Step[];
+  index: number;
+  run: (Completed & { history: Step[] }) | null;
+}
+
+const empty: Output = { history: [], index: 0, run: null };
+
+function App() {
+  const [names, setNames] = useState<string[]>([]);
+  const [file, setFile] = useState("example1_line5.json");
+  const [doc, setDoc] = useState<GraphDocument | null>(null);
+  const [raw, setRaw] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [archived, setArchived] = useState<GraphDocument["run"]>(undefined);
+  const [editor, setEditor] = useState(false);
+  const [method, setMethod] = useState<Method>("exact");
+  const [params, setParams] = useState<Record<string, string | number>>({});
+  const [output, setOutput] = useState(empty);
+  const [status, setStatus] = useState("");
+  const [pending, setPending] = useState(false);
+  const [graphKey, setGraphKey] = useState(0);
+  const active = useRef<AbortController | null>(null);
+  const graph = doc?.graph;
+  useEffect(() => {
+    json<{ examples: string[] }>("/api/examples/")
+      .then((data) => setNames(data.examples))
+      .catch((e) => setStatus(e instanceof Error ? e.message : String(e)));
+    return () => active.current?.abort();
+  }, []);
+
+  function reset() {
+    active.current?.abort();
+    active.current = null;
+    setArchived(undefined);
+    setOutput(empty);
+    setPending(false);
+    setStatus("");
+  }
+  async function action(
+    work: (signal: AbortSignal) => Promise<void>,
+    message: string,
+    clear = true,
+  ) {
+    if (clear) reset();
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setStatus(message);
+    try {
+      await work(controller.signal);
+    } catch (e) {
+      if (!controller.signal.aborted)
+        setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (active.current === controller) setPending(false);
+    }
+  }
+  function apply(document: GraphDocument) {
+    const { run, ...snapshot } = document;
+    setArchived(run);
+    setDirty(false);
+    setDoc(snapshot);
+    setGraphKey((k) => k + 1);
+    setRaw(JSON.stringify(snapshot, null, 2));
+    setEditor(false);
+    setStatus("Граф загружен.");
+  }
+  function load(read: (signal: AbortSignal) => Promise<DocumentResponse>) {
+    action(async (signal) => {
+      const data = await read(signal);
+      if (!signal.aborted) apply(data.document);
+    }, "Проверка графа…");
+  }
+  function validate(data: unknown, signal: AbortSignal) {
+    return json<DocumentResponse>("/api/graph/validate/", data, signal);
+  }
+  function calculate() {
+    if (!doc) return;
+    action(async (signal) => {
+      const history: Step[] = [];
+      const parameters = Object.fromEntries(
+        Object.entries(params).map(([k, v]) => [
+          k,
+          v === "" ? null : Number(v),
+        ]),
+      );
+      for await (const message of events(
+        { document: doc, method, parameters },
+        signal,
+      )) {
+        if (signal.aborted) return;
+        if ("error" in message) throw new Error(describe(message.error));
+        if ("completed" in message) {
+          setOutput({
+            history,
+            index: Math.max(0, history.length - 1),
+            run: { ...message.completed, history },
+          });
+          setStatus("Расчёт завершён.");
+          return;
+        }
+        history.push(message.event);
+        setOutput({ history, index: history.length - 1, run: null });
+      }
+      throw new Error("Сервер завершил поток до получения результата.");
+    }, "Идёт расчёт…");
+  }
+  const exportRun = output.run ?? archived;
+  function save() {
+    action(
+      async (signal) => {
+        const data = await json(
+          "/api/graph/export/",
+          exportRun ? { ...doc, run: exportRun } : doc,
+          signal,
+        );
+        if (!signal.aborted) {
+          download(data);
+          setStatus("JSON сохранён.");
+        }
+      },
+      "Экспорт…",
+      false,
+    );
+  }
+  return (
+    <>
+      <header>
+        <h1 className="mb-5 text-[clamp(30px,5vw,47px)] font-bold leading-tight tracking-[-0.05em]">
+          Графы и вероятности
+        </h1>
+      </header>
+      <section className={ui.panel}>
+        <h2 className={ui.heading}>Исходный граф</h2>
+        <div className={ui.controls}>
+          <label className={ui.label}>
+            Пример
+            <select
+              className={ui.field}
+              value={file}
+              onChange={(e) => setFile(e.target.value)}
+            >
+              {names.map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            className={ui.button}
+            onClick={() =>
+              load((s) =>
+                json<DocumentResponse>(
+                  "/api/examples/" + encodeURIComponent(file) + "/",
+                  undefined,
+                  s,
+                ),
+              )
+            }
+          >
+            Открыть пример
+          </button>
+          <label className={ui.label}>
+            Загрузить файл
+            <input
+              className={ui.field + " w-64"}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f)
+                  load(async (s) => validate(JSON.parse(await f.text()), s));
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+        <details className="mt-3">
+          <summary className="cursor-pointer">Вставить JSON</summary>
+          <textarea
+            className={ui.textarea}
+            aria-label="JSON документа"
+            value={raw}
+            onChange={(e) => {
+              reset();
+              setDirty(true);
+              setRaw(e.target.value);
+              setStatus("Примените JSON, чтобы запустить расчёт.");
+            }}
+          />
+          {dirty && doc && (
+            <button className={ui.button} onClick={() => apply(doc)}>
+              Отменить ввод JSON
+            </button>
+          )}
+          <button
+            className={ui.button}
+            onClick={() => load((s) => validate(JSON.parse(raw), s))}
+          >
+            Применить JSON
+          </button>
+        </details>
+        {archived && (
+          <details className="mt-3">
+            <summary className="cursor-pointer">
+              Сохранённый расчёт из файла
+            </summary>
+            <pre className={ui.pre}>{JSON.stringify(archived, null, 2)}</pre>
+          </details>
+        )}
+        {graph && (
+          <>
+            <div className="mt-3">
+              Вершин {graph.vertices.length}　 Переходов {graph.edges.length}　
+              Старт {graph.start_id ?? "не выбран"}
+            </div>
+            <GraphPanel key={graphKey} graph={graph} />
+            {editor ? (
+              <Editor
+                graph={graph}
+                close={() => setEditor(false)}
+                pending={pending}
+                save={(g) => load((s) => validate({ ...doc, graph: g }, s))}
+              />
+            ) : (
+              <button
+                className={ui.button}
+                onClick={() => {
+                  reset();
+                  setEditor(true);
+                }}
+              >
+                Редактировать граф
+              </button>
+            )}
+          </>
+        )}
+      </section>
+      {doc && graph && !editor && !dirty && (
+        <section className={ui.panel}>
+          <h2 className={ui.heading}>Расчёт</h2>
+          <div className={ui.controls}>
+            <label className={ui.label}>
+              Старт
+              <select
+                className={ui.field}
+                aria-label="Старт"
+                value={graph.start_id ?? ""}
+                onChange={(e) => {
+                  reset();
+                  apply({
+                    ...doc,
+                    graph: {
+                      ...graph,
+                      start_id: e.target.value,
+                      revision: graph.revision + 1,
+                    },
+                  });
+                }}
+              >
+                <option disabled value="">
+                  Выберите вершину
+                </option>
+                {graph.vertices.map((v) => (
+                  <option key={v.id}>{v.id}</option>
+                ))}
+              </select>
+            </label>
+            <label className={ui.label}>
+              Метод
+              <select
+                className={ui.field}
+                aria-label="Метод"
+                value={method}
+                onChange={(e) => {
+                  reset();
+                  const selected = e.target.value as Method;
+                  setMethod(selected);
+                  setParams(defaults[selected]);
+                }}
+              >
+                {Object.entries(methods).map(([id, name]) => (
+                  <option value={id} key={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {Object.keys(defaults[method]).map((k) => (
+              <label className={ui.label} key={k}>
+                {labels[k]}
+                <input
+                  className={ui.field + " w-40"}
+                  type="number"
+                  step={k === "tolerance" ? "any" : "1"}
+                  value={params[k]}
+                  onChange={(e) => {
+                    reset();
+                    setParams({ ...params, [k]: e.target.value });
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          <footer className={ui.controls + " mt-3"}>
+            <button
+              className={ui.primary}
+              disabled={pending || graph.start_id === null}
+              onClick={calculate}
+            >
+              Рассчитать
+            </button>
+            <button className={ui.button} disabled={pending} onClick={save}>
+              Сохранить {exportRun ? "граф и расчёт" : "граф"}
+            </button>
+          </footer>
+        </section>
+      )}
+      <p className="my-3" role="status">
+        {status}
+      </p>
+      {graph && (output.run || output.history.length > 0) && (
+        <Results
+          history={output.history}
+          index={output.index}
+          select={(index) => setOutput({ ...output, index })}
+          result={output.run?.result}
+          start={graph.start_id}
+        />
+      )}
+    </>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<App />);

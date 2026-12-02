@@ -84,3 +84,30 @@ class APITests(unittest.TestCase):
             response=self.client.get(f'/api/examples/{name}/')
             self.assertEqual(response.status_code,200,response.content)
         self.assertEqual(self.client.get('/api/examples/settings.py/').status_code,400)
+
+    def test_stream_and_numeric_export_roundtrip(self):
+        document = self.client.get('/api/examples/example3_small.json/').json()['document']
+        for method in ('exact', 'relaxation', 'monte_carlo', 'finite_horizon'):
+            parameters = {'samples': 16, 'batch_size': 3, 'max_steps': 2} if method == 'monte_carlo' else {}
+            payload = {'document': document, 'method': method, 'parameters': parameters}
+            expected = self.post('/api/run/', payload).json()['document']
+            stream = self.post('/api/run/events/', payload)
+            messages = [json.loads(chunk) for chunk in stream.streaming_content]
+            run = {**messages[-1]['completed'], 'history': [m['event'] for m in messages[:-1]]}
+            self.assertEqual(run, expected['run'])
+            saved = self.post('/api/graph/export/', {**document, 'run': run}).json()
+            self.assertEqual(saved['schema_version'], 2)
+            ids = {v['name']: v['id'] for v in saved['graph']['vertices']}
+            self.assertTrue(all(type(i) is int for i in ids.values()))
+            self.assertEqual(saved['run']['start_id'], ids[run['start_id']])
+            for old, new in zip(document['graph']['edges'], saved['graph']['edges']):
+                self.assertEqual((ids[old['source_id']], ids[old['target_id']]),
+                                 (new['source_id'], new['target_id']))
+            self.assertEqual(self.post('/api/graph/validate/', saved).json()['document'], expected)
+
+    def test_stream_reports_invalid_solver_parameter(self):
+        document = self.client.get('/api/examples/example1_line5.json/').json()['document']
+        payload = {'document': document, 'method': 'finite_horizon', 'parameters': {'T': -1}}
+        stream = self.post('/api/run/events/', payload)
+        error, = [json.loads(chunk)['error'] for chunk in stream.streaming_content]
+        self.assertEqual(error['path'], 'T')

@@ -1,0 +1,19 @@
+{
+  "name": "discretka",
+  "private": true,
+  "scripts": {
+    "build": "npm run typecheck && esbuild webapp/frontend/main.tsx --bundle --minify --legal-comments=external --outfile=webapp/build/app.js && tailwindcss --minify -o webapp/build/app.css",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "19.2.5",
+    "react-dom": "19.2.5"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.4",
+    "tailwindcss": "3.4.19",
+    "typescript": "5.9.3"
+  }
+}
