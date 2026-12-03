@@ -9,11 +9,12 @@ from core.errors import GraphError, require
 from core.model import is_number
 from core.service import GraphService
 from methods.contracts import transition_inputs
+from methods.probability import reachability
 from methods.solvers import solve, validate_parameters
 from storage.json_io import load_document, save_document
 from .arguments import RussianArgumentParser, translate_error
 from .svg_renderer import save_svg
-from .presentation import METHOD_NAMES, describe_vertex, display_data
+from .presentation import CLASS_NAMES, METHOD_NAMES, describe_vertex, display_data
 
 HELP = """Команды консоли:
   grid 5 | grid 4 3 | grid 3 3 3
@@ -33,10 +34,10 @@ HELP = """Команды консоли:
   save "graph.json"       сохранить граф и параметры
   export "graph.svg"      дополнительно сохранить изображение
   method                  показать настройки метода
-  method monte_carlo samples=10000 seed=42 max_steps=1000
+  method monte_carlo samples=10000 seed=42 max_steps=1000 | max_steps=none
   method relaxation tolerance=0.000001 max_iterations=10000
   method exact
-  method finite_horizon T=10
+  method finite_horizon T=10 [fast=1]
   run | result            запустить расчёт / показать результат
   history [номер]         история метода или одна итерация/шаг
   help | quit             справка / выход
@@ -70,7 +71,7 @@ class CLI:
         self.restore_view()
 
     def print(self, text):
-        print(text, file=self.output)
+        print(text, file=self.output, flush=True)
 
     def restore_view(self):
         rotation = self.service.extra.get("view", {}).get("rotation")
@@ -113,7 +114,13 @@ class CLI:
             key, sep, text = pair.partition("=")
             require(bool(sep) and key in parameters, "INVALID_PARAMETER", "Проверьте имена параметров метода.", "parameters")
             try:
-                value = float(text) if key == "tolerance" else int(text)
+                if key == 'fast':
+                    require(text in ('0', '1'), 'INVALID_PARAMETER', 'Для fast укажите 0 или 1.', key)
+                    value = text == '1'
+                elif key == 'max_steps' and text == 'none':
+                    value = None
+                else:
+                    value = float(text) if key == "tolerance" else int(text)
             except ValueError as error:
                 raise GraphError("INVALID_PARAMETER", "Неверный числовой параметр метода.", key) from error
             parameters[key] = value
@@ -129,17 +136,41 @@ class CLI:
         self.viewer.pump()
         self.print("Трёхмерное окно открыто. Продолжайте вводить команды и точки в консоли.")
 
+    def vertex_description(self, vertex, classes):
+        text = describe_vertex(vertex, self.service.graph.start_id)
+        if vertex.role == 'ordinary':
+            text += ' — ' + CLASS_NAMES[classes[vertex.id]]
+        return text
+
     def print_history_item(self, item):
-        if 'iteration' in item:
+        if item.get('stage') == 'system':
+            self.print(f"Система составлена. Неизвестных: {item['unknowns']}. Граничные значения:")
+            self.print(display_data({'probabilities': item['probabilities']}))
+        elif item.get('stage') == 'solution':
+            self.print('Система решена.')
+            self.print(display_data({'by_vertex': item['by_vertex']}))
+        elif 'step' in item:
+            self.print(f"Шаг {item['step']}")
+            self.print(display_data(item))
+        elif 'trials' in item:
+            self.print(f"Испытаний {item['trials']}: " + ', '.join(
+                f"{key}={item[key]:.8g}" for key in ('P', 'Q', 'D', 'timeout', 'abs_error') if key in item))
+        elif 'iteration' in item:
             self.print(f"Итерация {item['iteration']}: {json.dumps(item['probabilities'], ensure_ascii=False)}; максимальное абсолютное отклонение от эталона={item['max_abs_error']:.10g}")
+            if item.get('max_outcome_error', 0) > item['max_abs_error']:
+                self.print(f"Максимальная ошибка по всем исходам={item['max_outcome_error']:.10g}")
         else:
             self.print(display_data(item))
 
     def calculate(self):
         settings = self.service.extra.get('run', {'method': 'exact', 'parameters': {}})
         method = settings.get('method', 'exact')
+        analysis = reachability(self.service.graph)
+        for v in self.service.graph.vertices:
+            if v.role == 'ordinary':
+                self.print(f'{v.id} — {CLASS_NAMES[analysis.classes[v.id]]}')
         run = solve(self.service.graph, method, settings.get('parameters'),
-                    emit=self.print_history_item if method == 'relaxation' else None)
+                    emit=self.print_history_item)
         self.service.extra['run'] = run
         self.print(display_data(run['result']))
         self.print(f"Старт {run['start_id']}: вероятность зелёной цели={run['result']['P']:.10g}")
@@ -179,11 +210,12 @@ class CLI:
             elif command == "vertex" and len(args) == 1:
                 require(args[0] in self.service.graph.by_id, "UNKNOWN_VERTEX", "Вершина не найдена.", "vertex_id")
                 v = self.service.graph.by_id[args[0]]
-                self.print(describe_vertex(v, self.service.graph.start_id))
+                self.print(self.vertex_description(v, reachability(self.service.graph).classes))
             elif command in ("show", "edges") and (not args or args == ["all"]):
                 items = self.service.graph.vertices if command == "show" else self.service.graph.edges
+                classes = reachability(self.service.graph).classes if command == 'show' else {}
                 for item in items if args else items[:50]:
-                    self.print(describe_vertex(item, self.service.graph.start_id) if command == 'show'
+                    self.print(self.vertex_description(item, classes) if command == 'show'
                                else f'{item.source_id} → {item.target_id}; вес={item.weight}')
                 if not args and len(items) > 50:
                     self.print(f"Показано 50 из {len(items)}. Полный список: {command} all")

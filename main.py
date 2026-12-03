@@ -25,7 +25,10 @@ def main():
     parser.add_argument("--T", metavar="ШАГИ", type=int, help="число шагов finite_horizon")
     parser.add_argument("--samples", metavar="ИСПЫТАНИЯ", type=int)
     parser.add_argument("--seed", metavar="ЗНАЧЕНИЕ", type=int)
-    parser.add_argument("--max-steps", metavar="ШАГИ", type=int)
+    parser.add_argument("--fast", action="store_true", default=None, help="конечный горизонт возведением матрицы в степень")
+    limit = parser.add_mutually_exclusive_group()
+    limit.add_argument("--unlimited", action="store_true", help="Монте-Карло без лимита шагов")
+    limit.add_argument("--max-steps", metavar="ШАГИ", type=int)
     parser.add_argument("--batch-size", metavar="ИСПЫТАНИЯ", type=int)
     parser.add_argument("--tolerance", metavar="ТОЧНОСТЬ", type=float)
     parser.add_argument("--max-iterations", metavar="ИТЕРАЦИИ", type=int)
@@ -48,8 +51,10 @@ def main():
             if args.view3d or args.script:
                 parser.error('--method не совмещается с --script или --view3d; используйте команды method и run в консоли')
             parameters = {key: getattr(args, key) for key in
-                          ('T', 'samples', 'seed', 'max_steps', 'batch_size', 'tolerance', 'max_iterations')
+                          ('T', 'fast', 'samples', 'seed', 'max_steps', 'batch_size', 'tolerance', 'max_iterations')
                           if getattr(args, key) is not None}
+            if args.unlimited:
+                parameters['max_steps'] = None
             service.extra['run'] = {'method': args.method, 'parameters': validate_parameters(args.method, parameters)}
             cli.calculate()
             if args.output:

@@ -6,7 +6,7 @@ def convert_run(run, ids):
 
     def convert_values(values):
         converted = values.copy()
-        for field in ('probabilities', 'by_vertex', 'reference'):
+        for field in ('probabilities', 'by_vertex', 'reference', 'outcomes_by_vertex'):
             if field in converted:
                 converted[field] = {keys[key]: value for key, value in values[field].items()}
         return converted

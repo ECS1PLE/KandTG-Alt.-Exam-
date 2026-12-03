@@ -10,6 +10,7 @@
 <body class="bg-[#f1f5f4] font-sans text-base leading-normal text-[#203d39]">
   <form hidden>{% csrf_token %}</form>
   {{ labels|json_script:"labels" }}
+  {{ class_names|json_script:"class-names" }}
   {{ defaults|json_script:"defaults" }}
   <main id="root" class="mx-auto mb-20 mt-7 w-[96%] max-w-[940px]"></main>
 </body>

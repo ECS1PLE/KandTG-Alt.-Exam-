@@ -28,6 +28,14 @@
       {
         "id": "dead",
         "role": 0
+      },
+      {
+        "id": "x",
+        "role": 0
+      },
+      {
+        "id": "y",
+        "role": 0
       }
     ],
     "edges": [
@@ -35,11 +43,6 @@
         "source_id": "s",
         "target_id": "loop-a",
         "weight": 2
-      },
-      {
-        "source_id": "s",
-        "target_id": "red",
-        "weight": 1
       },
       {
         "source_id": "loop-a",
@@ -54,6 +57,31 @@
       {
         "source_id": "red",
         "target_id": "green",
+        "weight": 1
+      },
+      {
+        "source_id": "loop-b",
+        "target_id": "s",
+        "weight": 1
+      },
+      {
+        "source_id": "x",
+        "target_id": "green",
+        "weight": 1
+      },
+      {
+        "source_id": "x",
+        "target_id": "red",
+        "weight": 1
+      },
+      {
+        "source_id": "y",
+        "target_id": "green",
+        "weight": 1
+      },
+      {
+        "source_id": "y",
+        "target_id": "red",
         "weight": 1
       }
     ],

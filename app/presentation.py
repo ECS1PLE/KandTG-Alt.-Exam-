@@ -1,10 +1,17 @@
 import json
 
 ROLE_NAMES = {'ordinary': 'обычная', 'green': 'зелёная', 'red': 'красная'}
+CLASS_NAMES = {'green_only': 'только зелёная', 'red_only': 'только красная', 'black': 'чёрная', 'fork': 'развилка'}
+CLASS_COLORS = {'green_only': '#b7e5bc', 'red_only': '#ffc4bc', 'black': '#263334', 'fork': '#f4ce70'}
+GOAL_COLORS = {'green': '#22c55e', 'red': '#ef4444'}
 METHOD_NAMES = {'exact': 'решение системы', 'relaxation': 'последовательная релаксация',
                 'finite_horizon': 'конечный горизонт', 'monte_carlo': 'Монте-Карло'}
 LABELS = {
     'P': 'Вероятность зелёной цели', 'Q': 'Вероятность красной цели', 'U': 'Вероятность без попадания',
+    'D': 'Завершение невозможно', 'timeout': 'Не успели за T шагов',
+    'outcomes_by_vertex': 'Исходы по вершинам', 'max_horizon_gap': 'Верхняя граница отклонения от P∞',
+    'fast': 'Быстрый расчёт', 'outcome_counts': 'Испытания по четырём исходам',
+    'reference_P': 'Эталон без лимита шагов', 'max_outcome_error': 'Максимальная ошибка по исходам',
     'probabilities': 'Вероятности по вершинам', 'reference': 'Эталон по вершинам',
     'by_vertex': 'Оценки по вершинам', 'converged': 'Достигнута точность',
     'iterations': 'Число итераций', 'iteration': 'Итерация', 'step': 'Шаг',
@@ -22,9 +29,18 @@ LABELS = {
 
 def localize_data(value, vertex_ids=False):
     if isinstance(value, dict):
+        if not vertex_ids:
+            legacy = set()
+            if 'outcomes_by_vertex' in value:
+                legacy.add('by_vertex')
+            if 'outcome_counts' in value:
+                legacy.add('counts')
+            if 'D' in value and 'timeout' in value:
+                legacy.add('U')
+            value = {key: item for key, item in value.items() if key not in legacy}
         return {(key if vertex_ids else LABELS.get(key, key)):
                 (METHOD_NAMES.get(item, item) if not vertex_ids and key == 'method' and isinstance(item, str)
-                 else localize_data(item, not vertex_ids and key in ('probabilities', 'reference', 'by_vertex')))
+                 else localize_data(item, not vertex_ids and key in ('probabilities', 'reference', 'by_vertex', 'outcomes_by_vertex')))
                 for key, item in value.items()}
     if isinstance(value, list):
         return [localize_data(item) for item in value]

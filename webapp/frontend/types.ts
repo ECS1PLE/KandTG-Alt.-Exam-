@@ -28,45 +28,41 @@ export interface GraphDocument {
   view?: Record<string, unknown>;
 }
 
-export type DocumentResponse = { document: GraphDocument };
+export type ReachClass = "green_only" | "red_only" | "black" | "fork";
+export type Classes = Record<string, ReachClass>;
+export type DocumentResponse = { document: GraphDocument; classes: Classes };
+export type Parameters = Record<string, number | boolean | null>;
 export type Probabilities = Record<string, number>;
-export type Outcomes = { P: number; Q: number; U: number };
+export type Outcomes = { P: number; Q: number; D: number; timeout?: number };
+export type VertexValues = Record<string, Outcomes>;
 
 export interface RelaxationStep {
   iteration: number;
   probabilities: Probabilities;
   max_abs_error: number;
+  max_outcome_error: number;
   max_delta: number;
 }
 
 export type Step =
   | RelaxationStep
-  | { step: number; by_vertex: Record<string, Outcomes> }
-  | (Outcomes & { trials: number });
+  | { stage: "system"; unknowns: number; probabilities: Probabilities }
+  | { stage: "solution"; by_vertex: VertexValues }
+  | { step: number; outcomes_by_vertex: VertexValues; max_horizon_gap: number }
+  | (Outcomes & { trials: number; abs_error: number });
 
-export type Result =
-  | { P: number; probabilities: Probabilities }
-  | {
-      P: number;
-      probabilities: Probabilities;
-      reference: Probabilities;
-      converged: boolean;
-      iterations: number;
-      max_abs_error: number;
-    }
-  | (Outcomes & { by_vertex: Record<string, Outcomes> })
-  | (Outcomes & {
-      trials: number;
-      counts: Outcomes;
-      finite_horizon_P: number;
-      abs_error: number;
-    });
+export type Result = Outcomes & {
+  outcomes_by_vertex?: VertexValues;
+  converged?: boolean;
+  iterations?: number;
+  abs_error?: number;
+};
 
 export interface Completed {
   method: Method;
   start_id: string;
   graph_revision: number;
-  parameters: Record<string, number>;
+  parameters: Parameters;
   result: Result;
 }
 
@@ -82,5 +78,5 @@ export interface ApiError {
 export interface CalculationRequest {
   document: GraphDocument;
   method: Method;
-  parameters: Record<string, number | null>;
+  parameters: Parameters;
 }

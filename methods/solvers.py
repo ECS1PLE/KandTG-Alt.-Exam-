@@ -4,13 +4,14 @@ import warnings
 
 from core.errors import GraphError, require
 from core.model import Graph, is_number
-from .probability import build_system, normalize_weights
+from .probability import OUTCOMES, build_system, normalize_weights, reachability
+from .horizon import green_probability, horizon_snapshot, matrix_horizon, steps, terminal_states
 
 DEFAULTS = {
     'exact': {},
     'relaxation': {'tolerance': 1e-6, 'max_iterations': 10000},
     'monte_carlo': {'samples': 10000, 'seed': 42, 'max_steps': 1000, 'batch_size': 1000},
-    'finite_horizon': {'T': 10},
+    'finite_horizon': {'T': 10, 'fast': False},
 }
 
 
@@ -22,7 +23,11 @@ def validate_parameters(method, parameters=None):
     result = DEFAULTS[method].copy()
     for key, value in (parameters or {}).items():
         require(key in result, 'INVALID_PARAMETER', 'Неизвестный параметр метода.', str(key))
-        if key == 'tolerance':
+        if key == 'fast':
+            valid = type(value) is bool
+        elif key == 'max_steps' and value is None:
+            valid = True
+        elif key == 'tolerance':
             valid = is_number(value) and value > 0
         else:
             valid = type(value) is int and (key == 'seed' or value >= (0 if key in ('T', 'max_steps') else 1))
@@ -31,9 +36,8 @@ def validate_parameters(method, parameters=None):
     return result
 
 
-def exact_probabilities(graph, system=None):
-    system = system or build_system(graph)
-    probabilities = system.boundary.copy()
+def exact_outcomes(system):
+    values = system.fixed.copy()
     if system.unknowns:
 
         try:
@@ -52,62 +56,73 @@ def exact_probabilities(graph, system=None):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('error', MatrixRankWarning)
-                solution = spsolve(matrix, np.asarray(system.rhs))
+                solution = spsolve(matrix, np.asarray(system.outcomes_rhs))
             require(bool(np.all(np.isfinite(solution))), 'NUMERICAL_ERROR', 'Система численно неустойчива.')
-            residual = max(abs(matrix @ solution - system.rhs), default=0)
+            residual = np.max(abs(matrix @ solution - system.outcomes_rhs))
             require(residual < 1e-8 and bool(np.all((solution >= -1e-8) & (solution <= 1 + 1e-8))),
                     'NUMERICAL_ERROR', 'Не удалось получить устойчивое решение системы.')
         except (MatrixRankWarning, RuntimeError) as error:
             raise GraphError('NUMERICAL_ERROR', 'Не удалось решить систему для указанных весов.') from error
-        probabilities.update((key, min(1.0, max(0.0, float(value)))) for key, value in zip(system.unknowns, solution))
-    return {v.id: probabilities[v.id] for v in graph.vertices}
+        values.update(zip(system.unknowns, map(tuple, np.clip(solution, 0, 1).tolist())))
+    return {key: values[key] for key in system.transitions}
+
+
+def exact_probabilities(graph, system=None):
+    values = exact_outcomes(system or build_system(graph))
+    return {key: values[key][0] for key in graph.by_id}
 
 
 def horizon_steps(graph, transitions, horizon):
-    p = {v.id: float(v.role == 'green') for v in graph.vertices}
-    q = {v.id: float(v.role == 'red') for v in graph.vertices}
-    for step in range(horizon + 1):
-        yield step, {key: {'P': p[key], 'Q': q[key], 'U': max(0.0, 1.0 - p[key] - q[key])} for key in p}
-        if step < horizon:
-            p = {v.id: (p[v.id] if v.role != 'ordinary' else fsum(w * p[t] for t, w in transitions[v.id])) for v in graph.vertices}
-            q = {v.id: (q[v.id] if v.role != 'ordinary' else fsum(w * q[t] for t, w in transitions[v.id])) for v in graph.vertices}
+    terminal = terminal_states(graph, reachability(graph))
+    for step, values in steps(graph, transitions, terminal, horizon):
+        yield step, horizon_snapshot(values)['by_vertex']
 
 
-def relaxation_events(graph, parameters, start_id):
-    system = build_system(graph)
-    reference = exact_probabilities(graph, system)
-    values = {v.id: system.boundary.get(v.id, 0.0) for v in graph.vertices}
-    error = max(abs(values[key] - reference[key]) for key in values)
-    yield {'event': {'iteration': 0, 'probabilities': values.copy(), 'max_abs_error': error, 'max_delta': 0.0}}
-    iteration = 0
-    while error > parameters['tolerance'] and iteration < parameters['max_iterations']:
+def distribution(values):
+    return dict(zip(OUTCOMES, values))
+
+
+def infinite_result(values, start_id):
+    return {**distribution(values[start_id]), 'probabilities': {k: v[0] for k, v in values.items()},
+            'by_vertex': {k: distribution(v) for k, v in values.items()}}
+
+
+def relaxation_events(graph, system, parameters, start_id):
+    reference = exact_outcomes(system)
+    values = {key: system.fixed.get(key, (0.0, 0.0, 0.0)) for key in graph.by_id}
+    iteration, delta = 0, 0.0
+    while True:
+        errors = [max(abs(v[j] - reference[key][j]) for key, v in values.items()) for j in range(len(OUTCOMES))]
+        yield {'event': {'iteration': iteration, 'probabilities': {k: v[0] for k, v in values.items()},
+                         'max_abs_error': errors[0], 'max_outcome_error': max(errors), 'max_delta': delta}}
+        if max(errors) <= parameters['tolerance'] or iteration >= parameters['max_iterations']:
+            break
         delta = 0.0
         for key in system.unknowns:
-            value = fsum(p * values[target] for target, p in system.transitions[key])
-            delta = max(delta, abs(value - values[key]))
+            value = tuple(fsum(p * values[t][j] for t, p in system.transitions[key]) for j in range(len(OUTCOMES)))
+            delta = max(delta, abs(value[0] - values[key][0]))
             values[key] = value
         iteration += 1
-        error = max(abs(values[key] - reference[key]) for key in values)
-        yield {'event': {'iteration': iteration, 'probabilities': values.copy(), 'max_abs_error': error, 'max_delta': delta}}
-    return {'P': values[start_id], 'probabilities': values, 'reference': reference,
-              'converged': error <= parameters['tolerance'], 'iterations': iteration, 'max_abs_error': error}
+    return {**infinite_result(values, start_id), 'reference': {k: v[0] for k, v in reference.items()},
+            'converged': max(errors) <= parameters['tolerance'], 'iterations': iteration,
+            'max_abs_error': errors[0], 'max_outcome_error': max(errors)}
 
 
-def monte_carlo_events(graph, parameters, start_id):
-    transitions = normalize_weights(graph)
+def monte_carlo_events(graph, analysis, transitions, parameters, start_id):
+    limit = parameters['max_steps']
+    terminal = analysis.certain if limit is None else terminal_states(graph, analysis)
+    if start_id in terminal:
+        reference = float(terminal[start_id] == 'P')
+    elif limit is None:
+        reference = exact_probabilities(graph, build_system(graph, analysis, transitions))[start_id]
+    else:
+        reference = green_probability(transitions, terminal, start_id, limit)
     random = Random(parameters['seed'])
-    counts = {'P': 0, 'Q': 0, 'U': 0}
+    counts = dict.fromkeys((*OUTCOMES, 'timeout'), 0)
     for trial in range(1, parameters['samples'] + 1):
-        current = start_id
-        for step in range(parameters['max_steps'] + 1):
-            role = graph.by_id[current].role
-            if role != 'ordinary':
-                counts['P' if role == 'green' else 'Q'] += 1
-                break
+        current, step = start_id, 0
+        while current not in terminal and step != limit:
             outgoing = transitions[current]
-            if step == parameters['max_steps'] or not outgoing:
-                counts['U'] += 1
-                break
             threshold, cumulative = random.random(), 0.0
             current = outgoing[-1][0]
             for target, probability in outgoing:
@@ -115,16 +130,16 @@ def monte_carlo_events(graph, parameters, start_id):
                 if threshold < cumulative:
                     current = target
                     break
+            step += 1
+        counts[terminal.get(current, 'timeout')] += 1
         if trial % parameters['batch_size'] == 0 or trial == parameters['samples']:
-            yield {'event': {'trials': trial, **{key: count / trial for key, count in counts.items()}}}
-
-    for _, finite in horizon_steps(graph, transitions, parameters['max_steps']):
-        pass
-    result = {key: count / parameters['samples'] for key, count in counts.items()}
-    result.update({'trials': parameters['samples'], 'counts': counts,
-                   'finite_horizon_P': finite[start_id]['P'],
-                   'abs_error': abs(result['P'] - finite[start_id]['P'])})
-    return result
+            ratios = {key: count / trial for key, count in counts.items()}
+            ratios['U'] = (counts['D'] + counts['timeout']) / trial
+            event = {'trials': trial, **ratios, 'abs_error': abs(ratios['P'] - reference)}
+            yield {'event': event}
+    return {**event, 'outcome_counts': counts,
+            'counts': {'P': counts['P'], 'Q': counts['Q'], 'U': counts['D'] + counts['timeout']},
+            ('reference_P' if limit is None else 'finite_horizon_P'): reference}
 
 
 def calculation_events(graph: Graph, method='exact', parameters=None, start_id=None):
@@ -132,17 +147,28 @@ def calculation_events(graph: Graph, method='exact', parameters=None, start_id=N
     start_id = graph.start_id if start_id is None else start_id
     require(type(start_id) is str and start_id in graph.by_id, 'INVALID_START',
             'Для расчёта выберите существующую стартовую вершину.', 'start_id')
-    if method == 'exact':
-        probabilities = exact_probabilities(graph)
-        result = {'P': probabilities[start_id], 'probabilities': probabilities}
-    elif method == 'relaxation':
-        result = yield from relaxation_events(graph, parameters, start_id)
+    analysis = reachability(graph)
+    transitions = normalize_weights(graph)
+    if method in ('exact', 'relaxation'):
+        system = build_system(graph, analysis, transitions)
+        if method == 'exact':
+            yield {'event': {'stage': 'system', 'unknowns': len(system.unknowns),
+                             'probabilities': system.boundary}}
+            result = infinite_result(exact_outcomes(system), start_id)
+            yield {'event': {'stage': 'solution', 'by_vertex': result['by_vertex']}}
+        else:
+            result = yield from relaxation_events(graph, system, parameters, start_id)
     elif method == 'monte_carlo':
-        result = yield from monte_carlo_events(graph, parameters, start_id)
+        result = yield from monte_carlo_events(graph, analysis, transitions, parameters, start_id)
     else:
-        for step, values in horizon_steps(graph, normalize_weights(graph), parameters['T']):
-            yield {'event': {'step': step, 'by_vertex': values}}
-        result = {**values[start_id], 'by_vertex': values}
+        terminal = terminal_states(graph, analysis)
+        if parameters['fast']:
+            values = matrix_horizon(graph, transitions, terminal, parameters['T'])
+        else:
+            for step, values in steps(graph, transitions, terminal, parameters['T']):
+                yield {'event': {'step': step, **horizon_snapshot(values)}}
+        p, q, d, timeout = values[start_id]
+        result = {'P': p, 'Q': q, 'D': d, 'timeout': timeout, 'U': d + timeout, **horizon_snapshot(values)}
     yield {'completed': {'method': method, 'start_id': start_id, 'parameters': parameters,
                          'graph_revision': graph.revision, 'result': result}}
 

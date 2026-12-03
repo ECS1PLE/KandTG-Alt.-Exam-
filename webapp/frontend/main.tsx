@@ -6,6 +6,9 @@ import { Editor } from "./Editor";
 import { GraphPanel } from "./Graph";
 import { Results } from "./Results";
 import type {
+  Classes,
+  ReachClass,
+  Parameters,
   Completed,
   DocumentResponse,
   GraphDocument,
@@ -15,8 +18,9 @@ import type {
 
 const settings = <T,>(id: string): T =>
   JSON.parse(document.getElementById(id)!.textContent!);
-const defaults = settings<Record<Method, Record<string, number>>>("defaults"),
+const defaults = settings<Record<Method, Parameters>>("defaults"),
   labels = settings<Record<string, string>>("labels");
+const classNames = settings<Record<ReachClass, string>>("class-names");
 const methods: Record<Method, string> = {
   exact: "Эталонный расчёт",
   relaxation: "Последовательная релаксация",
@@ -35,12 +39,13 @@ function App() {
   const [names, setNames] = useState<string[]>([]);
   const [file, setFile] = useState("example1_line5.json");
   const [doc, setDoc] = useState<GraphDocument | null>(null);
+  const [classes, setClasses] = useState<Classes>({});
   const [raw, setRaw] = useState("");
   const [dirty, setDirty] = useState(false);
   const [archived, setArchived] = useState<GraphDocument["run"]>(undefined);
   const [editor, setEditor] = useState(false);
   const [method, setMethod] = useState<Method>("exact");
-  const [params, setParams] = useState<Record<string, string | number>>({});
+  const [params, setParams] = useState<Record<string, string | number | boolean | null>>({});
   const [output, setOutput] = useState(empty);
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
@@ -94,7 +99,10 @@ function App() {
   function load(read: (signal: AbortSignal) => Promise<DocumentResponse>) {
     action(async (signal) => {
       const data = await read(signal);
-      if (!signal.aborted) apply(data.document);
+      if (!signal.aborted) {
+        setClasses(data.classes);
+        apply(data.document);
+      }
     }, "Проверка графа…");
   }
   function validate(data: unknown, signal: AbortSignal) {
@@ -104,12 +112,15 @@ function App() {
     if (!doc) return;
     action(async (signal) => {
       const history: Step[] = [];
+      if (Object.values(params).some((value) => value === ""))
+        throw new Error("Заполните числовые параметры расчёта.");
       const parameters = Object.fromEntries(
         Object.entries(params).map(([k, v]) => [
           k,
-          v === "" ? null : Number(v),
+          v === null || typeof v === "boolean" ? v : Number(v),
         ]),
       );
+      let lastPaint = -Infinity;
       for await (const message of events(
         { document: doc, method, parameters },
         signal,
@@ -126,7 +137,13 @@ function App() {
           return;
         }
         history.push(message.event);
-        setOutput({ history, index: history.length - 1, run: null });
+        const now = performance.now();
+        if (now - lastPaint >= 60) {
+          lastPaint = now;
+          setOutput({ history: history.slice(), index: history.length - 1, run: null });
+          if (history.length === 1 && document.visibilityState === "visible")
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
       }
       throw new Error("Сервер завершил поток до получения результата.");
     }, "Идёт расчёт…");
@@ -239,7 +256,7 @@ function App() {
               Вершин {graph.vertices.length}　 Переходов {graph.edges.length}　
               Старт {graph.start_id ?? "не выбран"}
             </div>
-            <GraphPanel key={graphKey} graph={graph} />
+            <GraphPanel key={graphKey} graph={graph} classes={classes} classNames={classNames} />
             {editor ? (
               <Editor
                 graph={graph}
@@ -311,14 +328,32 @@ function App() {
                 ))}
               </select>
             </label>
-            {Object.keys(defaults[method]).map((k) => (
+            {method === "finite_horizon" && (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={params.fast === true} onChange={(e) => {
+                  reset();
+                  setParams({ ...params, fast: e.target.checked });
+                }} />
+                Быстрый расчёт без истории шагов
+              </label>
+            )}
+            {method === "monte_carlo" && (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={params.max_steps === null} onChange={(e) => {
+                  reset();
+                  setParams({ ...params, max_steps: e.target.checked ? null : defaults.monte_carlo.max_steps });
+                }} />
+                Без лимита шагов
+              </label>
+            )}
+            {Object.keys(defaults[method]).filter((k) => k !== "fast" && params[k] !== null).map((k) => (
               <label className={ui.label} key={k}>
                 {labels[k]}
                 <input
                   className={ui.field + " w-40"}
                   type="number"
                   step={k === "tolerance" ? "any" : "1"}
-                  value={params[k]}
+                  value={String(params[k] ?? "")}
                   onChange={(e) => {
                     reset();
                     setParams({ ...params, [k]: e.target.value });

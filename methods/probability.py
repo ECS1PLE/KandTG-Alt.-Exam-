@@ -6,7 +6,6 @@ from .contracts import transition_inputs
 
 
 def normalize_weights(graph: Graph):
-
     transitions = {}
     for vertex in graph.vertices:
         outgoing = transition_inputs(graph, vertex.id) if vertex.role == 'ordinary' else ()
@@ -17,41 +16,83 @@ def normalize_weights(graph: Graph):
 
 
 @dataclass
+class Reachability:
+    classes: dict[str, str]
+    certain: dict[str, str]
+
+
+def reachability(graph):
+    reverse = {key: [] for key in graph.by_id}
+    for edge in graph.edges:
+        if graph.by_id[edge.source_id].role == 'ordinary':
+            reverse[edge.target_id].append(edge.source_id)
+
+    def ancestors(seeds):
+        visited = set(seeds)
+        stack = list(visited)
+        while stack:
+            for source in reverse[stack.pop()]:
+                if source not in visited:
+                    visited.add(source)
+                    stack.append(source)
+        return visited
+
+    green = ancestors(v.id for v in graph.vertices if v.role == 'green')
+    red = ancestors(v.id for v in graph.vertices if v.role == 'red')
+    black = graph.by_id.keys() - green - red
+    can_reach_black = ancestors(black)
+    classes, certain = {}, {}
+    for v in graph.vertices:
+        key = v.id
+        if key in black:
+            classes[key] = 'black'
+            certain[key] = 'D'
+        elif key in green and key in red:
+            classes[key] = 'fork'
+        else:
+            classes[key] = 'green_only' if key in green else 'red_only'
+            if key not in can_reach_black:
+                certain[key] = 'P' if key in green else 'Q'
+    return Reachability(classes, certain)
+
+
+OUTCOMES = ('P', 'Q', 'D')
+
+
+@dataclass
 class ProbabilitySystem:
     unknowns: tuple[str, ...]
     rows: list[dict[int, float]]
-    rhs: list[float]
-    boundary: dict[str, float]
+    outcomes_rhs: list[tuple]
+    fixed: dict[str, tuple]
     transitions: dict[str, tuple]
 
+    @property
+    def boundary(self):
+        return {key: values[0] for key, values in self.fixed.items()}
 
-def build_system(graph: Graph) -> ProbabilitySystem:
-    transitions = normalize_weights(graph)
-    reverse = {v.id: [] for v in graph.vertices}
-    for source, outgoing in transitions.items():
-        for target, probability in outgoing:
-            if probability > 0:
-                reverse[target].append(source)
-    reachable = {v.id for v in graph.vertices if v.role == 'green'}
-    stack = list(reachable)
-    while stack:
-        for source in reverse[stack.pop()]:
-            if source not in reachable:
-                reachable.add(source)
-                stack.append(source)
+    @property
+    def rhs(self):
+        return [values[0] for values in self.outcomes_rhs]
 
 
-    boundary = {v.id: float(v.role == 'green') for v in graph.vertices
-                if v.role != 'ordinary' or v.id not in reachable}
-    unknowns = tuple(v.id for v in graph.vertices if v.id not in boundary)
+def build_system(graph: Graph, analysis=None, transitions=None) -> ProbabilitySystem:
+    analysis = analysis or reachability(graph)
+    transitions = normalize_weights(graph) if transitions is None else transitions
+    fixed = {key: tuple(float(outcome == k) for k in OUTCOMES)
+             for key, outcome in analysis.certain.items()}
+    for key, outgoing in transitions.items():
+        if key not in fixed and all(t in analysis.certain for t, _ in outgoing):
+            fixed[key] = tuple(fsum(p for t, p in outgoing if analysis.certain[t] == k) for k in OUTCOMES)
+    unknowns = tuple(key for key in graph.by_id if key not in fixed)
     index = {key: i for i, key in enumerate(unknowns)}
     rows, rhs = [], []
     for key in unknowns:
         row = {index[key]: 1.0}
-        rhs.append(fsum(p * boundary.get(target, 0) for target, p in transitions[key]))
-        for target, probability in transitions[key]:
+        outgoing = transitions[key]
+        rhs.append(tuple(fsum(p * fixed[t][j] for t, p in outgoing if t in fixed) for j in range(len(OUTCOMES))))
+        for target, probability in outgoing:
             if target in index:
-                j = index[target]
-                row[j] = row.get(j, 0) - probability
+                row[index[target]] = -probability
         rows.append(row)
-    return ProbabilitySystem(unknowns, rows, rhs, boundary, transitions)
+    return ProbabilitySystem(unknowns, rows, rhs, fixed, transitions)

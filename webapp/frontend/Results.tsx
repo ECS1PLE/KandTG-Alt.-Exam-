@@ -1,42 +1,41 @@
 import * as ui from "./ui";
 import type {
-  Outcomes,
+  VertexValues,
   Probabilities,
   RelaxationStep,
   Result,
   Step,
 } from "./types";
 
-const outcomes = ["P", "Q", "U"] as const;
-
 const format = (value: number) => Number(value.toPrecision(8)).toString();
+const outcomeLabels = { P: "P", Q: "Q", D: "Невозможно", timeout: "Не успели" };
 
-function Values({
-  values,
-}: {
-  values: Probabilities | Record<string, Outcomes>;
+function Values({ values }: {
+  values: Probabilities | VertexValues;
 }) {
-  const multiple = typeof Object.values(values)[0] === "object";
-  const columns = multiple ? outcomes : (["P"] as const);
+  const first = Object.values(values)[0];
+  const columns = typeof first === "object"
+    ? (["P", "Q", "D", "timeout"] as const).filter((key) => key in first)
+    : (["P"] as const);
   return (
     <table className="w-full border-collapse text-left tabular-nums [&_td]:border-b [&_td]:px-2.5 [&_td]:py-1 [&_th]:border-b [&_th]:px-2.5 [&_th]:py-1">
       <thead>
         <tr>
           <th>Вершина</th>
           {columns.map((k) => (
-            <th key={k}>{k}</th>
+            <th key={k}>{outcomeLabels[k]}</th>
           ))}
         </tr>
       </thead>
       <tbody>
-        {Object.entries(values).map(([id, v]) => (
-          <tr key={id}>
-            <td>{id}</td>
-            {columns.map((k) => (
-              <td key={k}>{format(typeof v === "number" ? v : v[k])}</td>
-            ))}
-          </tr>
-        ))}
+        {Object.entries(values).map(([id, v]) => {
+          return (
+            <tr key={id}>
+              <td>{id}</td>
+              {columns.map((k) => <td key={k}>{format(typeof v === "number" ? v : v[k]!)}</td>)}
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -129,10 +128,10 @@ export function Results({
         <div className="mb-3 rounded-lg bg-[#eaf5ee] p-3.5">
           <h3 className={ui.subheading}>Итог для старта {start}</h3>
           <strong>
-            {("Q" in result
-              ? outcomes.map((k) => k + " = " + format(result[k]))
-              : ["P = " + format(result.P)]
-            ).join("　")}
+            {Object.entries(outcomeLabels).flatMap(([k, label]) => {
+              const value = result[k as keyof typeof outcomeLabels];
+              return value === undefined ? [] : [label + " = " + format(value)];
+            }).join("　")}
           </strong>
           {"converged" in result && (
             <p className="my-3">
@@ -142,8 +141,8 @@ export function Results({
               · проходов {result.iterations}
             </p>
           )}
-          {!item && "probabilities" in result && (
-            <Values values={result.probabilities} />
+          {!item && result.outcomes_by_vertex && (
+            <Values values={result.outcomes_by_vertex} />
           )}
         </div>
       )}
@@ -160,17 +159,26 @@ export function Results({
               onChange={(e) => select(Number(e.target.value))}
             />
           </label>
+          <div className={ui.controls}>
+            <button className={ui.button} disabled={index === 0} onClick={() => select(index - 1)}>Назад</button>
+            <button className={ui.button} disabled={index + 1 >= history.length} onClick={() => select(index + 1)}>Вперёд</button>
+          </div>
           <h3 className={ui.subheading}>
-            {"iteration" in item
+            {"stage" in item
+              ? item.stage === "system" ? "Система составлена · неизвестных " + item.unknowns : "Решение системы"
+              : "iteration" in item
               ? "Итерация " + item.iteration
               : "step" in item
                 ? "Шаг " + item.step
                 : "Испытаний " + item.trials}
           </h3>
-          {"probabilities" in item && (
+          {"stage" in item && item.stage === "system" && <Values values={item.probabilities} />}
+          {"iteration" in item && (
             <>
               <p className="my-3">
-                Отклонение от эталона {format(item.max_abs_error)}
+                Максимальная ошибка P {format(item.max_abs_error)}
+                {item.max_outcome_error > item.max_abs_error &&
+                  " · максимальная ошибка по всем исходам " + format(item.max_outcome_error)}
               </p>
               <Values values={item.probabilities} />
               <ErrorChart
@@ -182,15 +190,21 @@ export function Results({
             </>
           )}
           {"by_vertex" in item && <Values values={item.by_vertex} />}
+          {"step" in item && (
+            <>
+              <p className="my-3">Верхняя граница отклонения P от P∞ по всем вершинам {format(item.max_horizon_gap)}</p>
+              <Values values={item.outcomes_by_vertex} />
+            </>
+          )}
           {"trials" in item && (
             <p className="my-3">
-              P = {format(item.P)}　Q = {format(item.Q)}　U = {format(item.U)}
+              P = {format(item.P)}　Q = {format(item.Q)}　Невозможно = {format(item.D)}　Не успели = {format(item.timeout!)}　Ошибка P = {format(item.abs_error)}
             </p>
           )}
         </>
       )}
       <small className={ui.note}>
-        P — попадание в зелёную цель, Q — в красную, U — без попадания.
+        P — попадание в зелёную цель, Q — в красную. «Невозможно» означает попадание в чёрную вершину. «Не успели» означает, что лимит шагов исчерпан.
       </small>
     </section>
   );

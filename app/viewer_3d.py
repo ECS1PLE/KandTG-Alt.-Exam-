@@ -1,6 +1,7 @@
 from core.errors import GraphError, require
 
-COLORS = {'ordinary': '#64748b', 'green': '#22c55e', 'red': '#ef4444'}
+from methods.probability import reachability
+from .presentation import CLASS_COLORS, GOAL_COLORS
 
 
 def validate_3d(graph):
@@ -30,6 +31,9 @@ class Viewer3D:
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         controls = tk.Frame(self.root)
         controls.pack()
+        self.coordinate_labels = tk.BooleanVar(self.root, value=True)
+        tk.Checkbutton(controls, text='Координаты', variable=self.coordinate_labels,
+                       command=lambda: self.update_graph(self.graph)).pack(side=tk.LEFT)
         tk.Button(controls, text='Приблизить', command=lambda: self.scale(.85)).pack(side=tk.LEFT)
         tk.Button(controls, text='Отдалить', command=lambda: self.scale(1 / .85)).pack(side=tk.LEFT)
         tk.Button(controls, text='Сбросить ракурс', command=self.reset).pack(side=tk.LEFT)
@@ -55,12 +59,14 @@ class Viewer3D:
             self.axes.add_collection3d(Line3DCollection(segments, colors='#94a3b8', linewidths=1))
         vertices = graph.vertices
         if vertices:
+            classes = reachability(graph).classes
             self.axes.scatter(*zip(*(v.coordinates for v in vertices)),
-                              c=[COLORS[v.role] for v in vertices],
+                              c=[GOAL_COLORS.get(v.role, CLASS_COLORS[classes[v.id]]) for v in vertices],
                               s=[85 if v.id == graph.start_id else 35 for v in vertices], depthshade=False)
             if len(vertices) <= 150:
                 for vertex in vertices:
-                    self.axes.text(*vertex.coordinates, vertex.id, fontsize=8)
+                    label = '(' + ','.join(f'{c:g}' for c in vertex.coordinates) + ')' if self.coordinate_labels.get() else vertex.id
+                    self.axes.text(*vertex.coordinates, label, fontsize=8)
         self.axes.set(xlabel='x', ylabel='y', zlabel='z',
                       title=f'Вершин: {len(vertices)}, переходов: {len(graph.edges)}, редакция: {graph.revision}')
         self.axes.set_box_aspect((1, 1, 1))

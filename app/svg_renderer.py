@@ -5,7 +5,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from core.projection import project
-from .presentation import ROLE_NAMES
+from methods.probability import reachability
+from .presentation import CLASS_COLORS, CLASS_NAMES, GOAL_COLORS, ROLE_NAMES
 
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
@@ -59,18 +60,20 @@ def render_svg(graph, selected_id=None, rotation=(0, 0, 0)):
         if not reverse:
             line.set("marker-end", "url(#arrow)")
         element(line, "title").text = f"{edge.source_id} → {edge.target_id}; вес={edge.weight}"
-    colors = {"ordinary": "#eeeeee", "green": "#86efac", "red": "#fca5a5"}
+    classes = reachability(graph).classes
     for vertex in sorted(graph.vertices, key=lambda v: points[v.id][2]):
         x, y, _ = points[vertex.id]
         group = element(root, "g", id=vertex.id)
-        element(group, "title").text = f"{vertex.id}: координаты={vertex.coordinates if vertex.coordinates is not None else 'не заданы'}; роль={ROLE_NAMES[vertex.role]}"
-        element(group, "circle", cx=x, cy=y, r=8, fill=colors[vertex.role], stroke="black", stroke_width=3 if vertex.id == selected_id else 1)
+        role = CLASS_NAMES[classes[vertex.id]] if vertex.role == 'ordinary' else ROLE_NAMES[vertex.role]
+        color = GOAL_COLORS.get(vertex.role, CLASS_COLORS[classes[vertex.id]])
+        element(group, "title").text = f"{vertex.id}: координаты={vertex.coordinates if vertex.coordinates is not None else 'не заданы'}; {role}"
+        element(group, "circle", cx=x, cy=y, r=8, fill=color, stroke="black", stroke_width=3 if vertex.id == selected_id else 1)
         if len(graph.vertices) <= 250 or vertex.id == selected_id:
             suffix = " (старт)" if vertex.id == graph.start_id else ""
             element(group, "text", x=x+12, y=y-10, fill="black", font_family="sans-serif", font_size=12).text = vertex.id + suffix
     if not graph.vertices:
         element(root, "text", x=350, y=350, fill="black", font_family="sans-serif", font_size=18).text = "Граф пуст. Добавьте точки или создайте решётку."
-    element(root, "text", x=30, y=675, fill="black", font_family="sans-serif", font_size=13).text = "Серые — обычные вершины; зелёные и красные — целевые; старт отмечен подписью"
+    element(root, "text", x=30, y=675, fill="black", font_family="sans-serif", font_size=13).text = "Светло-зелёные и розовые — достижима одна цель · жёлтые — обе · чёрные — ни одна · яркие — цели"
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 

@@ -8,7 +8,8 @@ from django.http import FileResponse, Http404, JsonResponse, StreamingHttpRespon
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
-from app.presentation import LABELS
+from app.presentation import CLASS_NAMES, LABELS
+from methods.probability import reachability
 from core.errors import GraphError, require
 from methods.solvers import DEFAULTS, calculation_events, solve
 from storage.json_io import decode_document, export_document, load_document
@@ -39,12 +40,17 @@ def body(request):
 
 @require_GET
 def index(request):
-    return render(request, 'index.html', {'labels': LABELS, 'defaults': DEFAULTS})
+    return render(request, 'index.html', {'labels': LABELS, 'defaults': DEFAULTS, 'class_names': CLASS_NAMES})
 
 
 @require_GET
 def examples(request):
     return response({'examples': sorted(p.name for p in (settings.BASE_DIR / 'examples').glob('*.json'))})
+
+
+def graph_response(graph, extra):
+    return response({'document': {'schema_version': 1, 'graph': graph.to_dict(), **extra},
+                     'classes': reachability(graph).classes})
 
 
 @require_GET
@@ -54,14 +60,14 @@ def example(request, name):
     require(name == Path(name).name and name in {p.name for p in folder.glob('*.json')},
             'UNKNOWN_EXAMPLE', 'Пример не найден.', 'name')
     graph, extra = load_document(folder / name)
-    return response({'document': {'schema_version': 1, 'graph': graph.to_dict(), **extra}})
+    return graph_response(graph, extra)
 
 
 @require_POST
 @errors
 def validate(request):
     graph, extra = decode_document(body(request))
-    return response({'document': {'schema_version': 1, 'graph': graph.to_dict(), **extra}})
+    return graph_response(graph, extra)
 
 
 @require_POST
@@ -100,7 +106,8 @@ def events(request):
         except GraphError as error:
             yield json.dumps({'error': error.to_dict()}, ensure_ascii=False) + '\n'
 
-    return StreamingHttpResponse(stream(), content_type='application/x-ndjson')
+    return StreamingHttpResponse(stream(), content_type='application/x-ndjson',
+                                 headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store'})
 
 
 @require_POST
