@@ -1,6 +1,8 @@
 import * as ui from "./ui";
 import type {
   VertexValues,
+  PolyaEstimate,
+  PolyaResult,
   Probabilities,
   RelaxationStep,
   Result,
@@ -9,6 +11,19 @@ import type {
 
 const format = (value: number) => Number(value.toPrecision(8)).toString();
 const outcomeLabels = { P: "P", Q: "Q", D: "Невозможно", timeout: "Не успели" };
+const trajectoryOutcomes: Record<PolyaResult["trajectory_status"], string> = {
+  returned: "возврат в старт",
+  dead_end: "тупик",
+  step_limit: "достигнут лимит шагов",
+};
+
+function ReturnEstimate({ estimate }: { estimate: PolyaEstimate }) {
+  return (
+    <p className="my-3">
+      Доля возвратов {format(estimate.return_probability)} · {estimate.returns} из {estimate.trials}
+    </p>
+  );
+}
 
 function Values({ values }: {
   values: Probabilities | VertexValues;
@@ -60,7 +75,7 @@ function ErrorChart({
   return (
     <figure className="my-[18px]">
       <figcaption className="font-semibold">
-        Максимальное абсолютное отклонение по вершинам
+        Максимальное абсолютное отклонение P по вершинам
       </figcaption>
       <svg
         className={ui.diagram}
@@ -107,24 +122,33 @@ function ErrorChart({
 
 interface ResultsProps {
   history: Step[];
-  index: number;
-  select: (index: number) => void;
+  selectedIndex: number | null;
+  select: (index: number | null) => void;
   result?: Result;
   start: string | null;
 }
 
 export function Results({
   history,
-  index,
+  selectedIndex,
   select,
   result,
   start,
 }: ResultsProps) {
+  const index = selectedIndex ?? history.length - 1;
   const item = history[index];
   return (
     <section className={ui.panel}>
       <h2 className={ui.heading}>Результаты</h2>
-      {result && (
+      {result && "return_probability" in result && (
+        <div className="mb-3 rounded-lg bg-[#eaf5ee] p-3.5">
+          <h3 className={ui.subheading}>Итог для старта {start}</h3>
+          <ReturnEstimate estimate={result} />
+          <p>Первое испытание · {trajectoryOutcomes[result.trajectory_status]} · шагов {result.trajectory.length - 1}</p>
+          <a className="mt-2 inline-block text-[#196396] underline" href="#polya-trajectory">Траектория на графе</a>
+        </div>
+      )}
+      {result && !("return_probability" in result) && (
         <div className="mb-3 rounded-lg bg-[#eaf5ee] p-3.5">
           <h3 className={ui.subheading}>Итог для старта {start}</h3>
           <strong>
@@ -159,9 +183,10 @@ export function Results({
               onChange={(e) => select(Number(e.target.value))}
             />
           </label>
-          <div className={ui.controls}>
+          <div className={ui.controls + " mb-3"}>
             <button className={ui.button} disabled={index === 0} onClick={() => select(index - 1)}>Назад</button>
             <button className={ui.button} disabled={index + 1 >= history.length} onClick={() => select(index + 1)}>Вперёд</button>
+            <button className={ui.button} disabled={selectedIndex === null} onClick={() => select(null)}>К последнему шагу</button>
           </div>
           <h3 className={ui.subheading}>
             {"stage" in item
@@ -196,7 +221,8 @@ export function Results({
               <Values values={item.outcomes_by_vertex} />
             </>
           )}
-          {"trials" in item && (
+          {"return_probability" in item && <ReturnEstimate estimate={item} />}
+          {"abs_error" in item && (
             <p className="my-3">
               P = {format(item.P)}　Q = {format(item.Q)}　Невозможно = {format(item.D)}　Не успели = {format(item.timeout!)}　Ошибка P = {format(item.abs_error)}
             </p>

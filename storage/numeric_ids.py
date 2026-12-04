@@ -1,7 +1,7 @@
 from core.errors import require
 
 
-def convert_run(run, ids):
+def convert_run(run, ids, vertex_id):
     keys = {str(old): str(new) for old, new in ids.items()}
 
     def convert_values(values):
@@ -13,9 +13,14 @@ def convert_run(run, ids):
 
     converted = run.copy()
     if 'start_id' in run:
-        converted['start_id'] = ids[run['start_id']]
+        converted['start_id'] = vertex_id(run['start_id'])
     if 'result' in run:
         converted['result'] = convert_values(run['result'])
+        if run.get('method') == 'polya' and 'trajectory' in run['result']:
+            trajectory = run['result']['trajectory']
+            require(isinstance(trajectory, list),
+                    'INVALID_FORMAT', 'Траектория должна содержать ID вершин.', 'run.result.trajectory')
+            converted['result']['trajectory'] = [vertex_id(key) for key in trajectory]
     if 'history' in run:
         converted['history'] = [convert_values(event) for event in run['history']]
     return converted
@@ -50,5 +55,5 @@ def convert_document(document, *, loading):
                  'graph': {**graph, 'vertices': vertices, 'edges': edges,
                            'start_id': None if start is None else vertex_id(start)}}
     if 'run' in document:
-        converted['run'] = convert_run(document['run'], ids)
+        converted['run'] = convert_run(document['run'], ids, vertex_id)
     return converted

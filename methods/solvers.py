@@ -4,20 +4,22 @@ import warnings
 
 from core.errors import GraphError, require
 from core.model import Graph, is_number
-from .probability import OUTCOMES, build_system, normalize_weights, reachability
+from .probability import OUTCOMES, build_system, normalize_weights, reachability, sample_target
 from .horizon import green_probability, horizon_snapshot, matrix_horizon, steps, terminal_states
+from .polya import polya_events
 
 DEFAULTS = {
     'exact': {},
     'relaxation': {'tolerance': 1e-6, 'max_iterations': 10000},
     'monte_carlo': {'samples': 10000, 'seed': 42, 'max_steps': 1000, 'batch_size': 1000},
     'finite_horizon': {'T': 10, 'fast': False},
+    'polya': {'samples': 1000, 'seed': 42, 'max_steps': 100, 'batch_size': 100},
 }
 
 
 def validate_parameters(method, parameters=None):
     require(type(method) is str and method in DEFAULTS, 'INVALID_METHOD',
-            'Метод: exact, relaxation, monte_carlo, finite_horizon.', 'method')
+            'Метод: ' + ', '.join(DEFAULTS) + '.', 'method')
     require(parameters is None or isinstance(parameters, dict), 'INVALID_PARAMETER',
             'Параметры должны быть объектом.', 'parameters')
     result = DEFAULTS[method].copy()
@@ -25,7 +27,7 @@ def validate_parameters(method, parameters=None):
         require(key in result, 'INVALID_PARAMETER', 'Неизвестный параметр метода.', str(key))
         if key == 'fast':
             valid = type(value) is bool
-        elif key == 'max_steps' and value is None:
+        elif method == 'monte_carlo' and key == 'max_steps' and value is None:
             valid = True
         elif key == 'tolerance':
             valid = is_number(value) and value > 0
@@ -122,14 +124,7 @@ def monte_carlo_events(graph, analysis, transitions, parameters, start_id):
     for trial in range(1, parameters['samples'] + 1):
         current, step = start_id, 0
         while current not in terminal and step != limit:
-            outgoing = transitions[current]
-            threshold, cumulative = random.random(), 0.0
-            current = outgoing[-1][0]
-            for target, probability in outgoing:
-                cumulative += probability
-                if threshold < cumulative:
-                    current = target
-                    break
+            current = sample_target(transitions[current], random.random())
             step += 1
         counts[terminal.get(current, 'timeout')] += 1
         if trial % parameters['batch_size'] == 0 or trial == parameters['samples']:
@@ -147,6 +142,15 @@ def calculation_events(graph: Graph, method='exact', parameters=None, start_id=N
     start_id = graph.start_id if start_id is None else start_id
     require(type(start_id) is str and start_id in graph.by_id, 'INVALID_START',
             'Для расчёта выберите существующую стартовую вершину.', 'start_id')
+    if method == 'polya':
+        result = yield from polya_events(graph, parameters, start_id)
+    else:
+        result = yield from absorption_events(graph, method, parameters, start_id)
+    yield {'completed': {'method': method, 'start_id': start_id, 'parameters': parameters,
+                         'graph_revision': graph.revision, 'result': result}}
+
+
+def absorption_events(graph, method, parameters, start_id):
     analysis = reachability(graph)
     transitions = normalize_weights(graph)
     if method in ('exact', 'relaxation'):
@@ -169,8 +173,7 @@ def calculation_events(graph: Graph, method='exact', parameters=None, start_id=N
                 yield {'event': {'step': step, **horizon_snapshot(values)}}
         p, q, d, timeout = values[start_id]
         result = {'P': p, 'Q': q, 'D': d, 'timeout': timeout, 'U': d + timeout, **horizon_snapshot(values)}
-    yield {'completed': {'method': method, 'start_id': start_id, 'parameters': parameters,
-                         'graph_revision': graph.revision, 'result': result}}
+    return result
 
 
 def solve(graph: Graph, method='exact', parameters=None, start_id=None, emit=None, cancel=None):

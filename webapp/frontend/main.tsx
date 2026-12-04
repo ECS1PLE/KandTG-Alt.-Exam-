@@ -26,14 +26,15 @@ const methods: Record<Method, string> = {
   relaxation: "Последовательная релаксация",
   monte_carlo: "Монте-Карло",
   finite_horizon: "Конечный горизонт",
+  polya: "Эксперимент Пойа",
 };
 interface Output {
   history: Step[];
-  index: number;
+  index: number | null;
   run: (Completed & { history: Step[] }) | null;
 }
 
-const empty: Output = { history: [], index: 0, run: null };
+const empty: Output = { history: [], index: null, run: null };
 
 function App() {
   const [names, setNames] = useState<string[]>([]);
@@ -73,6 +74,7 @@ function App() {
     clear = true,
   ) {
     if (clear) reset();
+    else active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
@@ -89,6 +91,7 @@ function App() {
   function apply(document: GraphDocument) {
     const { run, ...snapshot } = document;
     setArchived(run);
+    setOutput(empty);
     setDirty(false);
     setDoc(snapshot);
     setGraphKey((k) => k + 1);
@@ -103,7 +106,7 @@ function App() {
         setClasses(data.classes);
         apply(data.document);
       }
-    }, "Проверка графа…");
+    }, "Проверка графа…", false);
   }
   function validate(data: unknown, signal: AbortSignal) {
     return json<DocumentResponse>("/api/graph/validate/", data, signal);
@@ -128,11 +131,11 @@ function App() {
         if (signal.aborted) return;
         if ("error" in message) throw new Error(describe(message.error));
         if ("completed" in message) {
-          setOutput({
+          setOutput((previous) => ({
+            ...previous,
             history,
-            index: Math.max(0, history.length - 1),
             run: { ...message.completed, history },
-          });
+          }));
           setStatus("Расчёт завершён.");
           return;
         }
@@ -140,7 +143,8 @@ function App() {
         const now = performance.now();
         if (now - lastPaint >= 60) {
           lastPaint = now;
-          setOutput({ history: history.slice(), index: history.length - 1, run: null });
+          const visibleHistory = history.slice();
+          setOutput((previous) => ({ ...previous, history: visibleHistory }));
           if (history.length === 1 && document.visibilityState === "visible")
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         }
@@ -149,6 +153,10 @@ function App() {
     }, "Идёт расчёт…");
   }
   const exportRun = output.run ?? archived;
+  const result = output.run?.result;
+  const routeResult = result ?? (archived?.method === "polya" ? archived.result : undefined);
+  const trajectory = routeResult && typeof routeResult === "object" && "trajectory" in routeResult
+    ? routeResult.trajectory : undefined;
   function save() {
     action(
       async (signal) => {
@@ -252,25 +260,27 @@ function App() {
         )}
         {graph && (
           <>
-            <div className="mt-3">
-              Вершин {graph.vertices.length}　 Переходов {graph.edges.length}　
-              Старт {graph.start_id ?? "не выбран"}
+            <div className="mt-3 flex flex-wrap gap-x-4">
+              <span>Вершин {graph.vertices.length}</span>
+              <span>Переходов {graph.edges.length}</span>
+              <span>Старт {graph.start_id ?? "не выбран"}</span>
             </div>
-            <GraphPanel key={graphKey} graph={graph} classes={classes} classNames={classNames} />
+            <GraphPanel key={graphKey} graph={graph} classes={classes} classNames={classNames} trajectory={trajectory} />
             {editor ? (
               <Editor
                 graph={graph}
-                close={() => setEditor(false)}
+                close={() => {
+                  setEditor(false);
+                  setStatus("");
+                }}
                 pending={pending}
                 save={(g) => load((s) => validate({ ...doc, graph: g }, s))}
               />
             ) : (
               <button
                 className={ui.button}
-                onClick={() => {
-                  reset();
-                  setEditor(true);
-                }}
+                disabled={pending}
+                onClick={() => setEditor(true)}
               >
                 Редактировать граф
               </button>
@@ -304,7 +314,7 @@ function App() {
                   Выберите вершину
                 </option>
                 {graph.vertices.map((v) => (
-                  <option key={v.id}>{v.id}</option>
+                  <option key={v.id} value={v.id}>{v.id}</option>
                 ))}
               </select>
             </label>
@@ -362,6 +372,12 @@ function App() {
               </label>
             ))}
           </div>
+          {method === "polya" && (
+            <p className={ui.note + " mt-3"}>
+              Оценка возврата в старт за заданное число шагов. Переходы учитывают веса рёбер.
+              Цвет цели не останавливает блуждание.
+            </p>
+          )}
           <footer className={ui.controls + " mt-3"}>
             <button
               className={ui.primary}
@@ -379,12 +395,12 @@ function App() {
       <p className="my-3" role="status">
         {status}
       </p>
-      {graph && (output.run || output.history.length > 0) && (
+      {graph && !editor && (output.run || output.history.length > 0) && (
         <Results
           history={output.history}
-          index={output.index}
-          select={(index) => setOutput({ ...output, index })}
-          result={output.run?.result}
+          selectedIndex={output.index}
+          select={(index) => setOutput((previous) => ({ ...previous, index }))}
+          result={result}
           start={graph.start_id}
         />
       )}

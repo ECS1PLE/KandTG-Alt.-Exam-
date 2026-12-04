@@ -5,7 +5,8 @@ CLASS_NAMES = {'green_only': 'только зелёная', 'red_only': 'тол�
 CLASS_COLORS = {'green_only': '#b7e5bc', 'red_only': '#ffc4bc', 'black': '#263334', 'fork': '#f4ce70'}
 GOAL_COLORS = {'green': '#22c55e', 'red': '#ef4444'}
 METHOD_NAMES = {'exact': 'решение системы', 'relaxation': 'последовательная релаксация',
-                'finite_horizon': 'конечный горизонт', 'monte_carlo': 'Монте-Карло'}
+                'finite_horizon': 'конечный горизонт', 'monte_carlo': 'Монте-Карло',
+                'polya': 'эксперимент Пойа'}
 LABELS = {
     'P': 'Вероятность зелёной цели', 'Q': 'Вероятность красной цели', 'U': 'Вероятность без попадания',
     'D': 'Завершение невозможно', 'timeout': 'Не успели за T шагов',
@@ -24,6 +25,8 @@ LABELS = {
     'seed': 'Начальное значение генератора', 'max_steps': 'Лимит шагов',
     'batch_size': 'Период промежуточных оценок', 'tolerance': 'Точность',
     'max_iterations': 'Лимит итераций', 'T': 'Число шагов',
+    'return_probability': 'Доля возвратов', 'returns': 'Возвратов',
+    'trajectory': 'Маршрут первого испытания', 'trajectory_status': 'Исход первого испытания',
 }
 
 

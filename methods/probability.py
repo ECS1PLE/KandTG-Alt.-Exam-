@@ -5,14 +5,23 @@ from core.model import Graph
 from .contracts import transition_inputs
 
 
-def normalize_weights(graph: Graph):
+def normalize_weights(graph: Graph, *, absorbing_goals=True):
     transitions = {}
     for vertex in graph.vertices:
-        outgoing = transition_inputs(graph, vertex.id) if vertex.role == 'ordinary' else ()
+        outgoing = transition_inputs(graph, vertex.id) if not absorbing_goals or vertex.role == 'ordinary' else ()
         scale = max((weight for _, weight in outgoing), default=1)
         total = fsum(weight / scale for _, weight in outgoing)
         transitions[vertex.id] = tuple((target, (weight / scale) / total) for target, weight in outgoing)
     return transitions
+
+
+def sample_target(outgoing, threshold):
+    cumulative = 0.0
+    for target, probability in outgoing:
+        cumulative += probability
+        if threshold < cumulative:
+            return target
+    return outgoing[-1][0]
 
 
 @dataclass

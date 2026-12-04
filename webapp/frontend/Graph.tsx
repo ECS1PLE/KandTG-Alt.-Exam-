@@ -64,14 +64,15 @@ function layerLayout(vertices: Vertex[]) {
   return { positions, zs, panelWidth, width: panelWidth * zs.length, height: height + 40 };
 }
 
-function GraphDrawing({ graph, classes, classNames, path, layers, coordinateLabels, angle }: GraphProps & {
-  path: string[]; layers: boolean; coordinateLabels: boolean; angle: number;
+function GraphDrawing({ graph, classes, classNames, path, current, layers, coordinateLabels, angle }: GraphProps & {
+  path: string[]; current?: string; layers: boolean; coordinateLabels: boolean; angle: number;
 }) {
   const layout = React.useMemo(() => layers ? layerLayout(graph.vertices) : null, [graph.vertices, layers]);
   const positions = React.useMemo(() => layout?.positions ?? locations(graph.vertices, angle),
     [graph.vertices, layout, angle]);
   return (
     <svg
+      id={current === undefined ? undefined : "polya-trajectory"}
       className={ui.diagram}
       viewBox={layout ? `0 0 ${layout.width} ${layout.height}` : "0 0 640 280"}
       role="img"
@@ -134,6 +135,7 @@ function GraphDrawing({ graph, classes, classNames, path, layers, coordinateLabe
         return (
           <g key={v.id} transform={`translate(${x} ${y})`}>
             <title>{v.id} · {v.role === 0 ? classNames[classes[v.id]] : v.role === 1 ? "зелёная цель" : "красная цель"}</title>
+            {current === v.id && <circle r="23" fill="none" stroke="#2267c2" strokeWidth="3" />}
             {graph.start_id === v.id && (
               <circle r="19" fill="none" stroke="#196396" strokeWidth="2" />
             )}
@@ -151,7 +153,33 @@ function GraphDrawing({ graph, classes, classNames, path, layers, coordinateLabe
   );
 }
 
-export function GraphPanel({ graph, classes, classNames }: GraphProps) {
+function routeSample(route: string[], length = route.length) {
+  const cap = 300;
+  return length <= cap ? route.slice(0, length) : Array.from(
+    { length: cap },
+    (_, i) => route[Math.round(i * (length - 1) / (cap - 1))],
+  );
+}
+
+function RouteDetails({ route, shown, showSequence }: {
+  route: string[]; shown: string[]; showSequence: boolean;
+}) {
+  const allSteps = React.useMemo(() => JSON.stringify(route), [route]);
+  return (
+    <>
+      <p className="my-3">
+        Показано точек {shown.length} из {route.length}. Начало {route[0]}, конец {route.at(-1)}.
+      </p>
+      {showSequence && <p className="my-3 [overflow-wrap:anywhere]">{shown.join(" → ")}</p>}
+      <details className="mt-3">
+        <summary className="cursor-pointer">Все шаги</summary>
+        <pre className={ui.pre}>{allSteps}</pre>
+      </details>
+    </>
+  );
+}
+
+export function GraphPanel({ graph, classes, classNames, trajectory }: GraphProps & { trajectory?: unknown }) {
   const is3d = graph.dimension === 3 && graph.vertices.length > 0 && graph.vertices.every((v) => v.coordinates);
   const [layers, setLayers] = useState(false);
   const [coordinateLabels, setCoordinateLabels] = useState(is3d);
@@ -159,10 +187,14 @@ export function GraphPanel({ graph, classes, classNames }: GraphProps) {
   const [input, setInput] = useState("[]");
   const [route, setRoute] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [selection, setSelection] = useState<{ route: string[]; step: number }>();
+  const vertices = React.useMemo(() => new Set(graph.vertices.map((v) => v.id)), [graph.vertices]);
+  const automatic = React.useMemo(() =>
+    Array.isArray(trajectory) && trajectory.length > 0 && trajectory.every((id) => vertices.has(id))
+      ? trajectory as string[] : undefined, [trajectory, vertices]);
   function select() {
     try {
       const ids: unknown = JSON.parse(input);
-      const vertices = new Set(graph.vertices.map((v) => v.id));
       const edges = new Set(
         graph.edges.map((e) => JSON.stringify([e.source_id, e.target_id])),
       );
@@ -178,18 +210,12 @@ export function GraphPanel({ graph, classes, classNames }: GraphProps) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
-  const cap = 300;
-  const shown =
-    route.length <= cap
-      ? route
-      : Array.from(
-          { length: cap },
-          (_, i) => route[Math.round((i * (route.length - 1)) / (cap - 1))],
-        );
-  const located = new Set(
-    graph.vertices.filter((v) => v.coordinates).map((v) => v.id),
-  );
-  const drawable = route.every((id) => located.has(id));
+  const activeRoute = automatic ?? route;
+  const lastStep = activeRoute.length - 1;
+  const step = selection && selection.route === automatic ? selection.step : lastStep;
+  const shown = routeSample(activeRoute, step + 1);
+  const located = React.useMemo(() => new Set(graph.vertices.filter((v) => v.coordinates).map((v) => v.id)), [graph.vertices]);
+  const drawable = React.useMemo(() => activeRoute.every((id) => located.has(id)), [activeRoute, located]);
   return (
     <>
       {is3d && (
@@ -205,7 +231,8 @@ export function GraphPanel({ graph, classes, classNames }: GraphProps) {
           <label><input type="checkbox" checked={coordinateLabels} onChange={(e) => setCoordinateLabels(e.target.checked)} /> Координаты вершин</label>
         </div>
       )}
-      <GraphDrawing graph={graph} classes={classes} classNames={classNames} path={drawable ? shown : []}
+      <GraphDrawing graph={graph} classes={classes} classNames={classNames} path={automatic || drawable ? shown : []}
+        current={automatic?.[step]}
         layers={layers} coordinateLabels={coordinateLabels} angle={angle} />
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {Object.entries(classNames).map(([key, name]) => <li key={key} className="flex items-center gap-1">
@@ -216,7 +243,20 @@ export function GraphPanel({ graph, classes, classNames }: GraphProps) {
         Двойной контур — старт. Насыщенные зелёный и красный — цели.
         {layers && " Пунктиром показаны связи между слоями."}
       </small>
-      <details className="mt-3">
+      {automatic ? (
+        <section className="mt-3" aria-label="Траектория Пойа">
+          <h3 className={ui.subheading}>Траектория Пойа</h3>
+          <p className="my-3">Первое испытание · шаг {step} из {lastStep} · вершина {automatic[step]}</p>
+          {lastStep > 0 && (
+            <label className={ui.label}>
+              Шаг траектории
+              <input type="range" min="0" max={lastStep} value={step}
+                onChange={(e) => setSelection({ route: automatic, step: Number(e.target.value) })} />
+            </label>
+          )}
+          <RouteDetails route={automatic} shown={shown} showSequence={!drawable} />
+        </section>
+      ) : <details className="mt-3">
         <summary className="cursor-pointer">Выбрать траекторию</summary>
         <label className={ui.label}>
           Последовательность имён вершин (JSON)
@@ -235,19 +275,9 @@ export function GraphPanel({ graph, classes, classNames }: GraphProps) {
           </p>
         )}
         {route.length > 0 && (
-          <>
-            <p className="my-3">
-              Показано точек {shown.length} из {route.length}. Начало {route[0]}
-              , конец {route.at(-1)}.
-            </p>
-            {!drawable && <p className="my-3">{shown.join(" → ")}</p>}
-            <details className="mt-3">
-              <summary className="cursor-pointer">Все шаги</summary>
-              <pre className={ui.pre}>{JSON.stringify(route)}</pre>
-            </details>
-          </>
+          <RouteDetails route={route} shown={shown} showSequence={!drawable} />
         )}
-      </details>
+      </details>}
     </>
   );
 }

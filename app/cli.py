@@ -38,6 +38,7 @@ HELP = """Команды консоли:
   method relaxation tolerance=0.000001 max_iterations=10000
   method exact
   method finite_horizon T=10 [fast=1]
+  method polya samples=1000 seed=42 max_steps=100 batch_size=100
   run | result            запустить расчёт / показать результат
   history [номер]         история метода или одна итерация/шаг
   help | quit             справка / выход
@@ -152,6 +153,8 @@ class CLI:
         elif 'step' in item:
             self.print(f"Шаг {item['step']}")
             self.print(display_data(item))
+        elif 'return_probability' in item:
+            self.print(f"Испытаний {item['trials']}: доля возвратов={item['return_probability']:.8g}")
         elif 'trials' in item:
             self.print(f"Испытаний {item['trials']}: " + ', '.join(
                 f"{key}={item[key]:.8g}" for key in ('P', 'Q', 'D', 'timeout', 'abs_error') if key in item))
@@ -173,7 +176,10 @@ class CLI:
                     emit=self.print_history_item)
         self.service.extra['run'] = run
         self.print(display_data(run['result']))
-        self.print(f"Старт {run['start_id']}: вероятность зелёной цели={run['result']['P']:.10g}")
+        if method == 'polya':
+            self.print(f"Старт {run['start_id']}: доля возвратов={run['result']['return_probability']:.10g}")
+        else:
+            self.print(f"Старт {run['start_id']}: вероятность зелёной цели={run['result']['P']:.10g}")
         return run
 
     def execute(self, line):

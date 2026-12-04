@@ -111,3 +111,40 @@ class APITests(unittest.TestCase):
         stream = self.post('/api/run/events/', payload)
         error, = [json.loads(chunk)['error'] for chunk in stream.streaming_content]
         self.assertEqual(error['path'], 'T')
+
+    def test_polya_weighted_returns_stream_and_numeric_trajectory(self):
+        document = {'schema_version': 1, 'graph': {
+            'start_id': 'start',
+            'vertices': [{'id': 'start', 'role': 0}, {'id': 'goal', 'role': 1}, {'id': 'sink', 'role': 0}],
+            'edges': [
+                {'source_id': 'start', 'target_id': 'goal', 'weight': 3},
+                {'source_id': 'start', 'target_id': 'sink', 'weight': 1},
+                {'source_id': 'goal', 'target_id': 'start', 'weight': 1},
+            ],
+        }}
+        payload = {'document': document, 'method': 'polya',
+                   'parameters': {'samples': 4, 'seed': 42, 'max_steps': 2, 'batch_size': 3}}
+        stream = self.post('/api/run/events/', payload)
+        messages = [json.loads(chunk) for chunk in stream.streaming_content]
+        history = [message['event'] for message in messages[:-1]]
+        self.assertEqual(history, [{'trials': 3, 'returns': 3, 'return_probability': 1.0},
+                                   {'trials': 4, 'returns': 3, 'return_probability': 0.75}])
+        run = {**messages[-1]['completed'], 'history': history}
+        self.assertEqual(run['result']['trajectory'], ['start', 'goal', 'start'])
+        self.assertEqual(run['result']['trajectory_status'], 'returned')
+        self.assertEqual(self.post('/api/run/', payload).json()['result'], run['result'])
+        saved = self.post('/api/graph/export/', {**document, 'run': run}).json()
+        self.assertEqual(saved['run']['result']['trajectory'], [0, 1, 0])
+        self.assertEqual(self.post('/api/graph/validate/', saved).json()['document']['run'], run)
+
+        for start, limit, outcome in (('start', 0, 'step_limit'), ('sink', 1, 'dead_end')):
+            with self.subTest(start=start, limit=limit):
+                parameters = {**payload['parameters'], 'max_steps': limit}
+                result = self.post('/api/run/', {**payload, 'start_id': start, 'parameters': parameters}).json()['result']
+                self.assertEqual(result['return_probability'], 0)
+                self.assertEqual(result['trajectory'], [start])
+                self.assertEqual(result['trajectory_status'], outcome)
+
+        parameters = {**payload['parameters'], 'max_steps': None}
+        invalid = self.post('/api/run/', {**payload, 'parameters': parameters})
+        self.assertEqual(invalid.json()['error']['path'], 'max_steps')
