@@ -236,6 +236,84 @@ def check(page, folder):
     print("Проверки браузера пройдены")
 
 
+def check_replay(page, folder):
+    requests = []
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("request", lambda r: requests.append(r.url) if "/api/run/" in r.url else None)
+    page.set_default_timeout(6000)
+    url = "http://127.0.0.1:8098/"
+    path = folder / "saved.json"
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).first.click()
+
+    def upload():
+        page.goto(url)
+        page.locator("input[type=file]").set_input_files(path)
+        page.get_by_text("Расчёт восстановлен из файла", exact=False).wait_for()
+
+    for method, mode in [
+        ("relaxation", "full"),
+        ("finite_horizon", "full"),
+        ("monte_carlo", "full"),
+        ("exact", "full"),
+        ("polya", "full"),
+        ("relaxation", "summary"),
+        ("finite_horizon", "summary"),
+        ("monte_carlo", "none"),
+    ]:
+        page.goto(url)
+        click("Открыть пример")
+        page.get_by_label("Метод", exact=True).select_option(method)
+        page.get_by_label("История", exact=True).select_option(mode)
+        click("Рассчитать")
+        page.get_by_text("Расчёт завершён", exact=False).wait_for()
+        if mode != "none":
+            click("К началу")
+            click("Вперёд")
+        with page.expect_download() as job:
+            click("Сохранить граф и расчёт")
+        job.value.save_as(path)
+        count = len(requests)
+        upload()
+        assert page.get_by_label("Метод", exact=True).input_value() == method
+        assert page.get_by_label("История", exact=True).input_value() == mode
+        if mode != "none":
+            assert page.get_by_label("История расчёта").input_value() == "1"
+            click("Назад")
+            if method in ("finite_horizon", "relaxation") and mode == "full":
+                page.get_by_text("Начальное состояние", exact=False).first.wait_for()
+            if method == "monte_carlo":
+                page.get_by_text("Испытание 1", exact=False).first.wait_for()
+            click("К последнему шагу")
+        else:
+            assert not page.get_by_text("К началу", exact=True).count()
+        assert len(requests) == count and not errors, errors
+
+    g, _ = load_document("examples/example1_line5.json")
+    for mode in ("full", "summary", "none"):
+        run = solve(g, "finite_horizon", {"T": 4}, history_mode=mode)
+        path.write_text(json.dumps({"schema_version": 1, "graph": g.to_dict(), "run": run}))
+        upload()
+        assert page.get_by_label("История", exact=True).input_value() == mode
+        if mode != "none":
+            page.get_by_text("Шаг 4", exact=True).wait_for()
+            click("Назад")
+            page.get_by_text("Шаг 3", exact=True).wait_for()
+        assert len(requests) == count and not errors, errors
+
+    data = json.loads(path.read_text())
+    data["run"]["graph_revision"] += 1
+    path.write_text(json.dumps(data))
+    page.goto(url)
+    page.locator("input[type=file]").set_input_files(path)
+    page.get_by_text("не подходит для воспроизведения", exact=False).wait_for()
+    assert not page.get_by_text("Результаты", exact=True).count()
+    assert not errors, errors
+    print("Восстановление проверено")
+
+
 def large(page, folder, size):
     result = {}
 
@@ -292,6 +370,7 @@ if __name__ == "__main__":
             )
             page = browser.new_page()
             try:
+                check_replay(page, Path(tmp))
                 check(page, Path(tmp))
             except Exception:
                 print(page.locator("body").inner_text()[-1600:])

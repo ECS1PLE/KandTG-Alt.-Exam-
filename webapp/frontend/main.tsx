@@ -1,3 +1,4 @@
+import { replay } from "./replay";
 import { expand } from "./frames";
 import { Lattice } from "./Lattice";
 import * as ui from "./ui";
@@ -148,15 +149,31 @@ function App() {
   }
   function apply(document: GraphDocument) {
     const { run, ...snapshot } = document;
-    setArchived(run);
-    setOutput(empty);
+    const saved = replay(document, defaults);
+    setArchived(saved ? undefined : run);
+    setOutput(saved?.output ?? empty);
+    if (saved) {
+      setMethod(saved.output.run.method);
+      setParams(saved.output.run.parameters);
+    }
     setDirty(false);
-    setDetail(snapshot.graph.vertices.length > 500 ? "none" : "full");
+    setDetail(
+      saved?.detail ?? (snapshot.graph.vertices.length > 500 ? "none" : "full"),
+    );
     setDoc(snapshot);
     setGraphKey((k) => k + 1);
     setRaw(expanded ? JSON.stringify(snapshot, null, 2) : "");
     setEditor(false);
-    setStatus("Граф загружен.");
+    setStatus(
+      saved
+        ? "Граф загружен. Расчёт восстановлен из файла. " +
+            (saved.output.history.length
+              ? "Кадров: " + saved.output.history.length
+              : "В файле нет пошаговой истории.")
+        : run
+          ? "Граф загружен. Расчёт не подходит для воспроизведения. Доступен исходный JSON."
+          : "Граф загружен.",
+    );
   }
   function load(read: (signal: AbortSignal) => Promise<DocumentResponse>) {
     action(
@@ -243,14 +260,8 @@ function App() {
   }
   const exportRun = output.run ?? archived;
   const result = output.run?.result;
-  const routeResult =
-    result ?? (archived?.method === "polya" ? archived.result : undefined);
   const trajectory =
-    routeResult &&
-    typeof routeResult === "object" &&
-    "trajectory" in routeResult
-      ? routeResult.trajectory
-      : undefined;
+    result && "trajectory" in result ? result.trajectory : undefined;
   function save() {
     action(
       async (signal) => {
@@ -261,6 +272,8 @@ function App() {
                 ...doc,
                 run: {
                   ...output.run,
+                  history_mode: detail,
+                  selected_index: output.index,
                   history: output.history.map((s) => expand(s, doc.graph)),
                 },
               }
@@ -628,6 +641,7 @@ function App() {
           </p>
           {graph && !editor && (output.run || output.history.length > 0) && (
             <Results
+              key={graphKey}
               graph={graph}
               classes={classes}
               classNames={classNames}
