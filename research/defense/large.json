@@ -1,0 +1,13 @@
+{
+  "generation": 0.1902963960001216,
+  "validation": 0.1445019580000917,
+  "serialization": 0.02735858799997004,
+  "input_bytes": 2974201,
+  "math_T10": 0.3969280549999894,
+  "load": 0.07394307500021569,
+  "response_bytes": 3023928,
+  "upload_to_paint": 0.6805025139999543,
+  "change_method": 0.006195289000061166,
+  "calculate_to_status": 1.043528814999945,
+  "heap_bytes": 14089735
+}

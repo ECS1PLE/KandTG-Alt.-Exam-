@@ -12,6 +12,8 @@ def convert_run(run, ids, vertex_id):
         for field in ('order', 'route'):
             if field in values:
                 converted[field] = [vertex_id(key) for key in values[field]]
+        if 'demos' in values:
+            converted['demos'] = [{**demo,'route':[vertex_id(v) for v in demo['route']]} for demo in values['demos']]
         return converted
 
     converted = run.copy()

@@ -132,7 +132,10 @@ class LatticeTests(unittest.TestCase):
             self.assertEqual(decode_document(export_document(doc))[1]["run"], run)
             for mode in ("summary", "none"):
                 other = solve(g, method, history_mode=mode)
-                self.assertEqual(run["result"], other["result"])
+                expected = run["result"].copy()
+                if method == "polya":
+                    expected["trajectory"] = []
+                self.assertEqual(expected, other["result"])
                 if mode == "none":
                     self.assertFalse(other["history"])
                 for e in other["history"]:

@@ -3,7 +3,9 @@ from math import sqrt
 from random import Random
 from time import perf_counter
 
-from core.errors import require
+from core.errors import GraphError, require
+
+from .renewal import exact_returns
 
 LIMIT = {2: 1.0, 3: 0.340537329550999}
 
@@ -56,9 +58,9 @@ def prepare(data, web=False):
         "horizons",
     )
     require(
-        type(n) is int and n > 0 and type(seed) is int and engine in ("bits", "reference"),
+        type(n) is int and n > 0 and type(seed) is int and engine in ("bits", "reference", "numba"),
         "INVALID_PARAMETER",
-        "Нужны целое N > 0, целый seed и движок bits или reference.",
+        "Нужны целое N > 0, целый seed и движок bits, numba или reference.",
     )
     if web:
         require(
@@ -127,16 +129,32 @@ def experiment(dims, hs, n, seed, engine):
         counts, sums = [0] * len(hs), [0] * len(hs)
         started = last = perf_counter()
         stride = max(1, min(1024, 200000 // max(1, hs[-1])))
-        for i in range(1, n + 1):
-            t = walk(d, hs[-1], rng)
-            if t is not None:
-                b = bisect_left(hs, t)
-                counts[b] += 1
-                sums[b] += t
-            if i % stride == 0 and perf_counter() - last >= 0.15:
-                yield {"done": j * n + i, "total": n * len(dims)}
+        if engine == "numba":
+            require(hs[-1] < 2**62, "INVALID_PARAMETER", "Слишком большой горизонт для Numba.")
+            try:
+                from .accelerated import batch
+            except (ImportError, RuntimeError) as exc:
+                raise GraphError(
+                    "DEPENDENCY_MISSING", "Для ускорения установите numba или выберите bits."
+                ) from exc
+            stride = min(8192, max(1, 2000000 // max(1, hs[-1])))
+            initial_seed = rng.getrandbits(32)
+        for offset in range(0, n, stride):
+            size = min(stride, n - offset)
+            if engine == "numba":
+                times = batch(d, hs[-1], size, (initial_seed + offset // stride) % 2**32)
+            else:
+                times = (walk(d, hs[-1], rng) for _ in range(size))
+            for t in times:
+                if t:
+                    b = bisect_left(hs, t)
+                    counts[b] += 1
+                    sums[b] += int(t)
+            if perf_counter() - last >= 0.15:
+                yield {"done": j * n + offset + size, "total": n * len(dims)}
                 last = perf_counter()
         elapsed = perf_counter() - started
+        exact = exact_returns(d, max((h for h in hs if h <= 200), default=0))
         r = total = 0
         for h, count, subtotal in zip(hs, counts, sums):
             r += count
@@ -163,6 +181,11 @@ def experiment(dims, hs, n, seed, engine):
                     "series_seconds": elapsed,
                     "seed": seed,
                     "engine": engine,
+                    "batch_size": stride if engine == "numba" else 1,
+                    "workers": 1,
+                    "exact_probability": float(exact[h // 2]) if h <= 200 else None,
+                    "sampling_error": abs(p - float(exact[h // 2])) if h <= 200 else None,
+                    "horizon_bias": LIMIT[d] - float(exact[h // 2]) if h <= 200 else None,
                 }
             )
     yield {"done": n * len(dims), "total": n * len(dims), "rows": rows}

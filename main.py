@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--method", choices=tuple(DEFAULTS), help="один расчёт вместо интерактивного ввода")
     parser.add_argument("--start", metavar="ВЕРШИНА", help="строковый идентификатор стартовой вершины")
     parser.add_argument("--T", "--horizon", metavar="ШАГИ", type=int, help="число шагов finite_horizon")
+    parser.add_argument("--demos", type=int, help="Сохранить до 10 демонстраций Монте-Карло")
     parser.add_argument("--samples", metavar="ИСПЫТАНИЯ", type=int)
     parser.add_argument("--seed", metavar="ЗНАЧЕНИЕ", type=int)
     parser.add_argument("--fast", action="store_true", default=None, help="конечный горизонт возведением матрицы в степень")
@@ -58,7 +59,7 @@ def main():
             if args.view3d or args.script:
                 parser.error('--method не совмещается с --script или --view3d; используйте команды method и run в консоли')
             parameters = {key: getattr(args, key) for key in
-                          ('T', 'fast', 'samples', 'seed', 'max_steps', 'batch_size', 'tolerance', 'max_iterations')
+                          ('T', 'fast', 'demos', 'samples', 'seed', 'max_steps', 'batch_size', 'tolerance', 'max_iterations')
                           if getattr(args, key) is not None}
             if args.unlimited:
                 parameters['max_steps'] = None

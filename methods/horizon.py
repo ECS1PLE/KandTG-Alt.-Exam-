@@ -1,6 +1,8 @@
 from math import fsum
+from time import perf_counter
 
 from core.errors import GraphError
+
 from .probability import OUTCOMES
 
 HORIZON_OUTCOMES = (*OUTCOMES, 'timeout')
@@ -29,9 +31,11 @@ def steps(graph, transitions, terminal, horizon):
         yield step, values
 
 
-def green_probability(transitions, terminal, start_id, horizon):
+def green_probability(transitions, terminal, start_id, horizon, check=None):
     values = {key: float(terminal.get(key) == 'P') for key in transitions}
-    for _ in range(horizon):
+    for i in range(horizon):
+        if check and i%32==0:
+            check()
         updated = {key: values[key] if key in terminal else fsum(w * values[t] for t, w in outgoing)
                    for key, outgoing in transitions.items()}
         if updated == values:
@@ -40,7 +44,21 @@ def green_probability(transitions, terminal, start_id, horizon):
     return values[start_id]
 
 
-def matrix_horizon(graph, transitions, terminal, horizon, *, binary_only=False):
+def matrix_horizon(graph, transitions, terminal, horizon, *, binary_only=False, stats=None, check=None):
+    started = perf_counter()
+    if stats is None:
+        stats = {}
+    stats.update(size=len(transitions), horizon=horizon, algorithm='initial', squares=0, blocks=0,
+                 nnz=sum(1 if k in terminal else len(row) for k,row in transitions.items()))
+    try:
+        return _power(graph, transitions, terminal, horizon, binary_only, stats, check)
+    except MemoryError as error:
+        raise GraphError('MEMORY', 'Недостаточно памяти для матричного расчёта.') from error
+    finally:
+        stats['seconds'] = perf_counter()-started
+
+
+def _power(graph, transitions, terminal, horizon, binary_only, stats, check):
     values = initial_values(graph, terminal)
     if horizon == 0:
         return values
@@ -61,12 +79,19 @@ def matrix_horizon(graph, transitions, terminal, horizon, *, binary_only=False):
     n = len(index)
     power = csr_matrix((weights, columns, offsets), shape=(n, n))
     result = np.array(list(values.values()))
+    stats["algorithm"]="binary"
     if not binary_only and ((n > 1000 and horizon <= 10000) or (n >= 64 and horizon <= 100)):
-        for _ in range(horizon):
+        stats.update(algorithm='repeat', blocks=horizon)
+        for i in range(horizon):
+            if check and i%32==0:
+                check()
             result = power @ result
         horizon = 0
     while horizon:
+        if check:
+            check()
         if horizon & 1:
+            stats['blocks'] += 1
             result = power @ result
         horizon >>= 1
         if horizon:
@@ -75,6 +100,7 @@ def matrix_horizon(graph, transitions, terminal, horizon, *, binary_only=False):
                 products = degrees[power.indices].sum()
                 if products > 50000000:
                     raise GraphError('MATRIX_TOO_LARGE', 'Степень матрицы слишком плотная. Уменьшите T или отключите быстрый режим.')
+            stats["squares"] += 1
             power = power @ power
     return {key: tuple(map(float, result[i])) for key, i in index.items()}
 

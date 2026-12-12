@@ -1,0 +1,47 @@
+[
+  {
+    "method": "monte_carlo",
+    "action": "stop",
+    "observed_s": 0.429621465000082
+  },
+  {
+    "method": "monte_carlo",
+    "action": "reload",
+    "observed_s": 0.4444059400000242
+  },
+  {
+    "method": "monte_carlo",
+    "action": "close",
+    "observed_s": 0.4308934160001172
+  },
+  {
+    "method": "polya",
+    "action": "stop",
+    "observed_s": 0.4128235890000269
+  },
+  {
+    "method": "polya",
+    "action": "reload",
+    "observed_s": 0.4412765770000533
+  },
+  {
+    "method": "polya",
+    "action": "close",
+    "observed_s": 0.43024899300007746
+  },
+  {
+    "method": "lattice",
+    "action": "stop",
+    "observed_s": 0.22578194299990173
+  },
+  {
+    "method": "lattice",
+    "action": "reload",
+    "observed_s": 0.23944354400009615
+  },
+  {
+    "method": "lattice",
+    "action": "close",
+    "observed_s": 0.22536025300018991
+  }
+]

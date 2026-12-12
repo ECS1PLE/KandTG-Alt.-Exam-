@@ -20,9 +20,17 @@ type Row = {
   series_seconds: number;
   seed: number;
   engine: string;
+  exact_probability: number | null;
+  sampling_error: number | null;
+  horizon_bias: number | null;
 };
 type Metric = Exclude<keyof Row, "engine">;
-type Progress = { done: number; total: number; rows?: Row[] };
+type Progress = {
+  error?: { message: string };
+  done: number;
+  total: number;
+  rows?: Row[];
+};
 const columns = {
   dimension: "d",
   horizon: "H",
@@ -30,6 +38,9 @@ const columns = {
   returns: "Возвраты",
   not_returned: "Без возврата",
   probability: "P",
+  exact_probability: "Точная P(H)",
+  sampling_error: "|P̂ − P(H)|",
+  horizon_bias: "P∞ − P(H)",
   theoretical_limit: "P∞",
   absolute_deviation: "|Δ|",
   relative_deviation: "Δ, %",
@@ -199,9 +210,9 @@ function Report({ rows }: { rows: Row[] }) {
     <section className={ui.panel}>
       <h2 className={ui.heading}>Исследование сходимости Пойа</h2>
       <p className={ui.note}>
-        ДИ Уилсона оценивает P(T ≤ H). Отклонение от P∞ включает влияние
-        конечного горизонта. Точки одной серии зависимы. Время указано за всю
-        серию.
+        Точное значение доступно до H = 200. ДИ Уилсона оценивает P(T ≤ H).
+        Отклонение от P∞ включает влияние конечного горизонта. Точки одной серии
+        зависимы. Время указано за всю серию.
       </p>
       {rows
         .filter((r, i) => rows[i + 1]?.dimension !== r.dimension)
@@ -371,6 +382,7 @@ export function Lattice() {
       d = Number(f.get("dim"));
     const params = {
       dimensions: d ? [d] : [2, 3],
+      engine: f.get("engine"),
       seed: Number(f.get("seed")),
       trials: Number(f.get("trials")),
       ...(mode === "list"
@@ -412,6 +424,7 @@ export function Lattice() {
             Math.floor((100 * p.done) / p.total) +
             "%",
         );
+        if (p.error) throw new Error(p.error.message);
         if (p.rows) setRows(p.rows);
       }
     } catch (e) {
@@ -461,6 +474,14 @@ export function Lattice() {
             </select>
           </label>
           {field("trials", "Испытания", 1000)}
+          <label className={ui.label}>
+            Движок
+            <select name="engine" className={ui.field}>
+              <option value="bits">bits · Python</option>
+              <option value="numba">Numba · с компиляцией</option>
+              <option value="reference">reference</option>
+            </select>
+          </label>
           {field("seed", "Seed", 42)}
           <label className={ui.label}>
             Горизонты

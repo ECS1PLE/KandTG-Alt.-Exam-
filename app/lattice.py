@@ -15,7 +15,7 @@ def register(parser):
         group.add_argument("--dimensions", nargs="+", type=int)
         sub.add_argument("--trials", type=int, default=1000)
         sub.add_argument("--seed", type=int, default=42)
-        sub.add_argument("--engine", choices=("bits", "reference"), default="bits")
+        sub.add_argument("--engine", choices=("bits", "reference", "numba"), default="bits")
         sub.add_argument("--json", action="store_true")
         sub.add_argument("--output", type=Path)
         sub.add_argument("--no-progress", action="store_true")
@@ -62,5 +62,8 @@ def run(args, parser):
                     "P={probability:.6f}  95% [{confidence_interval_lower:.6f}, "
                     "{confidence_interval_upper:.6f}]  |P−P∞|={absolute_deviation:.6f}  "
                     "шагов={steps}  серия={series_seconds:.4f} с"
-                ).format(**row)
+                ).format(**row) + (
+                    "  P(H) точно={exact_probability:.8f}  |ошибка MC|={sampling_error:.8f}  отсечение={horizon_bias:.8f}".format(**row)
+                    if row["exact_probability"] is not None else ""
+                )
             )

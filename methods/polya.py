@@ -1,36 +1,37 @@
 from random import Random
 
-from .probability import normalize_weights, sample_target
+from .probability import normalize_weights, sampler
 
 
-def walk(transitions, start, max_steps, random, trajectory=None):
-    current = start
-    for _ in range(max_steps):
-        outgoing = transitions[current]
-        if not outgoing:
-            return 'dead_end'
-        current = sample_target(outgoing, random.random())
-        if trajectory is not None:
-            trajectory.append(current)
-        if current == start:
-            return 'returned'
-    return 'step_limit'
-
-
-def polya_events(graph, parameters, start, history_mode='full'):
+def polya_events(graph, parameters, start, history_mode="full", check=None):
     transitions = normalize_weights(graph, absorbing_goals=False)
-    random = Random(parameters['seed'])
-    max_steps = parameters['max_steps']
-    samples = parameters['samples']
-    batch_size = parameters['batch_size']
-    trajectory = [start]
-    trajectory_status = walk(transitions, start, max_steps, random, trajectory)
-    returns = int(trajectory_status == 'returned')
+    choose = sampler(transitions)
+    random = Random(parameters["seed"])
+    samples = parameters["samples"]
+    trajectory = [start] if history_mode == "full" else None
+    returns = 0
     for trial in range(1, samples + 1):
-        if trial > 1:
-            returns += walk(transitions, start, max_steps, random) == 'returned'
-        if trial % batch_size == 0 or trial == samples:
-            estimate = {'trials': trial, 'returns': returns, 'return_probability': returns / trial}
+        if check and trial % 256 == 0:
+            check()
+        current = start
+        status = "step_limit"
+        for step in range(parameters["max_steps"]):
+            if check and step % 4096 == 4095:
+                check()
+            if not transitions[current]:
+                status = "dead_end"
+                break
+            current = choose(current, random.random())
+            if trial == 1 and trajectory is not None:
+                trajectory.append(current)
+            if current == start:
+                status = "returned"
+                returns += 1
+                break
+        if trial == 1:
+            first_status = status
+        if trial == samples or (history_mode != "none" and trial % parameters["batch_size"] == 0):
+            estimate = {"trials": trial, "returns": returns, "return_probability": returns / trial}
             if history_mode != "none":
-                yield {'event': estimate}
-    return {**estimate, 'trajectory': trajectory, 'trajectory_status': trajectory_status}
+                yield {"event": estimate}
+    return {**estimate, "trajectory": trajectory or [], "trajectory_status": first_status}

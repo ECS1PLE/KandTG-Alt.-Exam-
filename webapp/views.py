@@ -9,10 +9,12 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 
 from app.presentation import CLASS_NAMES, LABELS
-from methods.probability import reachability
 from core.errors import GraphError, require
+from methods.probability import reachability
 from methods.solvers import DEFAULTS, calculation_events, solve
 from storage.json_io import decode_document, export_document, load_document
+
+from .streaming import monitored
 
 
 def response(value, status=200):
@@ -100,8 +102,12 @@ def events(request):
 
     def stream():
         try:
-            for message in calculation_events(graph, data.get('method', 'exact'),
-                                              data.get('parameters'), data.get('start_id'), history_mode=data.get('history_mode','full')):
+            def compute(check):
+                return calculation_events(graph, data.get('method','exact'),data.get('parameters'),
+                                          data.get('start_id'),history_mode=data.get('history_mode','full'),
+                                          check=check,packed=data.get('packed') is True)
+            messages = monitored(compute) if data.get('packed') is True else compute(None)
+            for message in messages:
                 if data.get("compact") and "step" in message.get("event", {}):
                     message["event"].pop("by_vertex", None)
                 yield json.dumps(message, ensure_ascii=False, allow_nan=False) + '\n'
@@ -131,9 +137,15 @@ def asset(request, name):
 @require_POST
 @errors
 def lattice(request):
-    from methods.lattice import prepare, experiment
+    from methods.lattice import experiment, prepare
     params = prepare(body(request), web=True)
-    lines = (json.dumps(event, allow_nan=False) + '\n' for event in experiment(*params))
+    def stream():
+        try:
+            for event in experiment(*params):
+                yield json.dumps(event,allow_nan=False)+'\n'
+        except GraphError as error:
+            yield json.dumps({'error':error.to_dict()})+'\n'
+    lines = stream()
     return StreamingHttpResponse(lines, content_type='application/x-ndjson',
                                  headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store'})
 

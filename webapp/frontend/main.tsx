@@ -1,3 +1,4 @@
+import { expand } from "./frames";
 import { Lattice } from "./Lattice";
 import * as ui from "./ui";
 import { useEffect, useRef, useState } from "react";
@@ -66,6 +67,57 @@ function App() {
     return () => active.current?.abort();
   }, []);
 
+  const past = useRef<GraphDocument[]>([]);
+  const future = useRef<GraphDocument[]>([]);
+  const blocked = pending || dirty || editor || lattice;
+  function edit(
+    next: GraphDocument["graph"],
+    direction: "edit" | "undo" | "redo" = "edit",
+  ) {
+    if (!doc || pending) return;
+    action(
+      async (signal) => {
+        const data = await validate(
+          { ...doc, graph: { ...next, revision: doc.graph.revision + 1 } },
+          signal,
+        );
+        if (signal.aborted) return;
+        if (direction === "undo") past.current.pop();
+        if (direction === "redo") future.current.pop();
+        if (direction === "edit") future.current = [];
+        const stack = direction === "undo" ? future.current : past.current;
+        stack.push(doc);
+        if (stack.length > 30) stack.shift();
+        setClasses(data.classes);
+        apply({ ...doc, graph: data.document.graph });
+      },
+      "Проверка изменения…",
+      false,
+    );
+  }
+  function restore(redo: boolean) {
+    const value = (redo ? future : past).current.at(-1);
+    if (!blocked && value) edit(value.graph, redo ? "redo" : "undo");
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        blocked ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.repeat ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,[contenteditable]"))
+      )
+        return;
+      if (e.code === "KeyZ" || e.code === "KeyY") {
+        e.preventDefault();
+        restore(e.shiftKey || e.code === "KeyY");
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
   function reset() {
     active.current?.abort();
     active.current = null;
@@ -112,6 +164,8 @@ function App() {
         const data = await read(signal);
         if (!signal.aborted) {
           setClasses(data.classes);
+          past.current = [];
+          future.current = [];
           apply(data.document);
         }
       },
@@ -161,10 +215,12 @@ function App() {
           parameters,
           history_mode: detail,
           compact: true,
+          packed: true,
         },
         signal,
       )) {
         if (signal.aborted) return;
+        if ("heartbeat" in message) continue;
         if ("error" in message) throw new Error(describe(message.error));
         if ("completed" in message) {
           setOutput((previous) => ({
@@ -179,12 +235,7 @@ function App() {
         const now = performance.now();
         if (now - lastPaint >= 60) {
           lastPaint = now;
-          const visibleHistory = history.slice();
-          setOutput((previous) => ({ ...previous, history: visibleHistory }));
-          if (history.length === 1 && document.visibilityState === "visible")
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() => resolve()),
-            );
+          setStatus("Идёт расчёт · получено кадров " + history.length);
         }
       }
       throw new Error("Сервер завершил поток до получения результата.");
@@ -205,7 +256,17 @@ function App() {
       async (signal) => {
         const data = await json(
           "/api/graph/export/",
-          exportRun ? { ...doc, run: exportRun } : doc,
+          output.run && doc
+            ? {
+                ...doc,
+                run: {
+                  ...output.run,
+                  history: output.history.map((s) => expand(s, doc.graph)),
+                },
+              }
+            : exportRun
+              ? { ...doc, run: exportRun }
+              : doc,
           signal,
         );
         if (!signal.aborted) {
@@ -341,7 +402,28 @@ function App() {
                   <span>Переходов {graph.edges.length}</span>
                   <span>Старт {graph.start_id ?? "не выбран"}</span>
                 </div>
-                {graph.vertices.length > 500 || graph.edges.length > 2000 ? (
+                <div className={ui.controls + " my-2"}>
+                  <button
+                    className={ui.button}
+                    disabled={blocked || !past.current.length}
+                    onClick={() => restore(false)}
+                  >
+                    Отменить · Ctrl+Z
+                  </button>
+                  <button
+                    className={ui.button}
+                    disabled={blocked || !future.current.length}
+                    onClick={() => restore(true)}
+                  >
+                    Повторить · Ctrl+Y
+                  </button>
+                </div>
+                {(graph.vertices.length > 500 || graph.edges.length > 2000) &&
+                !(
+                  graph.dimension === 3 &&
+                  graph.vertices.length <= 1000 &&
+                  graph.vertices.every((v) => v.coordinates)
+                ) ? (
                   <p className={ui.note}>
                     Большой граф · расчёт без отрисовки. Для редактирования
                     используйте JSON.
@@ -350,10 +432,7 @@ function App() {
                   <>
                     <GraphPanel
                       change={
-                        pending || dirty || editor
-                          ? undefined
-                          : (g) =>
-                              load((s) => validate({ ...doc, graph: g }, s))
+                        pending || dirty || editor ? undefined : (g) => edit(g)
                       }
                       key={graphKey}
                       graph={graph}
@@ -361,7 +440,7 @@ function App() {
                       classNames={classNames}
                       trajectory={trajectory}
                     />
-                    {editor ? (
+                    {graph.vertices.length > 500 ? null : editor ? (
                       <Editor
                         graph={graph}
                         close={() => {
@@ -369,9 +448,7 @@ function App() {
                           setStatus("");
                         }}
                         pending={pending}
-                        save={(g) =>
-                          load((s) => validate({ ...doc, graph: g }, s))
-                        }
+                        save={(g) => edit(g)}
                       />
                     ) : (
                       <button
@@ -407,15 +484,7 @@ function App() {
                           e.target.value = graph.start_id ?? "";
                           return;
                         }
-                        reset();
-                        apply({
-                          ...doc,
-                          graph: {
-                            ...graph,
-                            start_id: id,
-                            revision: graph.revision + 1,
-                          },
-                        });
+                        edit({ ...graph, start_id: id });
                       }}
                     />
                   ) : (
@@ -424,15 +493,7 @@ function App() {
                       aria-label="Старт"
                       value={graph.start_id ?? ""}
                       onChange={(e) => {
-                        reset();
-                        apply({
-                          ...doc,
-                          graph: {
-                            ...graph,
-                            start_id: e.target.value,
-                            revision: graph.revision + 1,
-                          },
-                        });
+                        edit({ ...graph, start_id: e.target.value });
                       }}
                     >
                       <option disabled value="">
@@ -469,6 +530,7 @@ function App() {
                 <label className={ui.label}>
                   История
                   <select
+                    aria-label="История"
                     className={ui.field}
                     value={detail}
                     onChange={(e) => {
@@ -544,6 +606,17 @@ function App() {
                 >
                   Рассчитать
                 </button>
+                {pending && (
+                  <button
+                    className={ui.button}
+                    onClick={() => {
+                      reset();
+                      setStatus("Остановлено пользователем");
+                    }}
+                  >
+                    Остановить расчёт
+                  </button>
+                )}
                 <button className={ui.button} disabled={pending} onClick={save}>
                   Сохранить {exportRun ? "граф и расчёт" : "граф"}
                 </button>

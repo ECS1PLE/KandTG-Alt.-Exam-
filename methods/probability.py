@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from math import fsum
 
 from core.model import Graph
+
 from .contracts import transition_inputs
 
 
@@ -105,3 +106,19 @@ def build_system(graph: Graph, analysis=None, transitions=None) -> ProbabilitySy
                 row[index[target]] = -probability
         rows.append(row)
     return ProbabilitySystem(unknowns, rows, rhs, fixed, transitions)
+
+
+def sampler(transitions):
+    from bisect import bisect_right
+    from itertools import accumulate
+
+    tables = {v: (tuple(t for t, _ in edges), tuple(accumulate(p for _, p in edges)))
+              for v, edges in transitions.items() if len(edges) >= 12}
+
+    def choose(vertex, threshold):
+        if vertex in tables:
+            targets, cumulative = tables[vertex]
+            return targets[min(bisect_right(cumulative, threshold), len(targets)-1)]
+        return sample_target(transitions[vertex], threshold)
+
+    return choose

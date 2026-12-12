@@ -38,6 +38,9 @@ export type Outcomes = { P: number; Q: number; D: number; timeout?: number };
 export type VertexValues = Record<string, Outcomes>;
 
 export interface RelaxationStep {
+  limit: number;
+  max_delta_q: number;
+  frame?: number[];
   other?: Probabilities;
   red?: Probabilities;
   order?: string[];
@@ -70,6 +73,7 @@ export type Step =
       Q?: number;
       D?: number;
       timeout?: number;
+      frame?: number[];
       step: number;
       outcomes_by_vertex: VertexValues;
       max_horizon_gap: number;
@@ -78,6 +82,13 @@ export type Step =
       trials: number;
       abs_error: number;
       counts: Probabilities;
+      demos?: {
+        trial: number;
+        draws: number[];
+        route: string[];
+        steps: number;
+        outcome: string;
+      }[];
       route?: string[];
       truncated?: boolean;
     });
@@ -86,6 +97,16 @@ export type Result =
   | PolyaResult
   | (Outcomes & {
       outcomes_by_vertex?: VertexValues;
+      no_unknowns?: boolean;
+      matrix?: {
+        algorithm: string;
+        size: number;
+        nnz: number;
+        horizon: number;
+        squares: number;
+        blocks: number;
+        seconds: number;
+      };
       converged?: boolean;
       iterations?: number;
       abs_error?: number;
@@ -100,7 +121,10 @@ export interface Completed {
 }
 
 export type StreamMessage =
-  { event: Step } | { completed: Completed } | { error: ApiError };
+  | { heartbeat: true }
+  | { event: Step }
+  | { completed: Completed }
+  | { error: ApiError };
 export interface ApiError {
   path?: string;
   message: string;
@@ -111,5 +135,6 @@ export interface CalculationRequest {
   method: Method;
   parameters: Parameters;
   history_mode?: string;
+  packed?: boolean;
   compact?: boolean;
 }

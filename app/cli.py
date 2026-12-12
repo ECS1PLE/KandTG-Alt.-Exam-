@@ -34,7 +34,7 @@ HELP = """Команды консоли:
   save "graph.json"       сохранить граф и параметры
   export "graph.svg"      дополнительно сохранить изображение
   method                  показать настройки метода
-  method monte_carlo samples=10000 seed=42 max_steps=1000 | max_steps=none
+  method monte_carlo samples=10000 seed=42 demos=1 max_steps=1000 | max_steps=none
   method relaxation tolerance=0.000001 max_iterations=10000
   method exact
   method finite_horizon T=10 [fast=1]

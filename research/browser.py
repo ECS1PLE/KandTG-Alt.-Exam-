@@ -13,10 +13,20 @@ from storage.json_io import decode_document, load_document
 
 from .bench import graph, out
 
+OUT = out / "defense"
+
 
 def check(page, folder):
     page.set_default_timeout(6000)
     errors = []
+    page.on(
+        "response",
+        lambda r: (
+            errors.append(r.url)
+            if r.status >= 400 and not (r.status == 400 and r.url.endswith("/api/polya/lattice/"))
+            else None
+        ),
+    )
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     def click(name):
@@ -31,6 +41,21 @@ def check(page, folder):
     def vertex(i):
         page.locator(f'[data-vertex="{i}"]').first.click(modifiers=["Shift"])
 
+    def capture(name):
+        if name in ("walk", "relaxation", "horizon"):
+            page.locator("section").filter(has_text="На весь экран / Esc").locator("svg").first.evaluate(
+                "e=>e.scrollIntoView({block:'center'})"
+            )
+        if name == "lattice":
+            page.locator("figure").first.evaluate("e=>e.scrollIntoView({block:'center'})")
+        page.screenshot(path=str(OUT / (name + ".png")))
+
+    def commit(name):
+        with page.expect_response("**/api/graph/validate/") as response:
+            click(name)
+        assert response.value.ok
+        see("Граф загружен")
+
     page.goto("http://127.0.0.1:8098/")
     click("Эксперимент Пойа · бесконечная решётка")
     field("Испытания").fill("1000000")
@@ -44,6 +69,7 @@ def check(page, folder):
     click("Сбросить параметры")
     click("Запустить эксперимент")
     see("Готово")
+    capture("lattice")
     assert page.locator("figure svg").count() == 2
     assert page.locator("tbody tr").count() == 14
     with page.expect_download() as job:
@@ -52,6 +78,23 @@ def check(page, folder):
     click("Произвольный граф")
     click("Открыть пример")
     see("Граф загружен")
+    graph_view = page.locator("svg[aria-label='Граф и выбранный маршрут']").first
+    graph_view.dblclick(position={"x": 35, "y": 32})
+    see("Новая вершина")
+    field("Идентификатор").fill("demo")
+    capture("editor")
+    commit("Создать вершину")
+    added = page.locator('[data-vertex="demo"]')
+    added.click(button="right")
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").wait_for(state="hidden")
+    added.click(button="right")
+    commit("Удалить вершину")
+    added.wait_for(state="detached")
+    page.keyboard.press("Control+z")
+    added.wait_for()
+    page.keyboard.press("Control+y")
+    added.wait_for(state="detached")
     vertex(1)
     page.keyboard.press("Escape")
     assert page.get_by_text("Отменить выбор").count() == 0
@@ -65,7 +108,25 @@ def check(page, folder):
     assert field("Вес перехода").input_value() == "2"
     field("Вес перехода").fill("3")
     click("Применить переход")
-    page.get_by_role("button", name="Сохранить граф").wait_for()
+    see("Граф загружен")
+    page.locator('[data-edge="8"]').first.dispatch_event("contextmenu")
+    assert field("Новый вес").input_value() == "3"
+    commit("Развернуть")
+    page.locator('[data-edge="8"]').first.dispatch_event("contextmenu")
+    see("3 → 1")
+    commit("Добавить обратный")
+    see("Переходов 10")
+    for _ in range(2):
+        with page.expect_response("**/api/graph/validate/"):
+            page.keyboard.press("Control+z")
+        see("Граф загружен")
+        see("Переходов 9")
+    page.locator('[data-edge="8"]').first.dispatch_event("contextmenu")
+    see("1 → 3")
+    commit("Удалить переход")
+    see("Переходов 8")
+    page.keyboard.press("Control+z")
+    see("Переходов 9")
     with page.expect_download() as job:
         click("Сохранить граф")
     path = folder / "roundtrip.json"
@@ -76,11 +137,35 @@ def check(page, folder):
     see("Граф загружен")
     for method in ("relaxation", "finite_horizon", "monte_carlo", "exact", "polya"):
         field("Метод").select_option(method)
+        if method == "monte_carlo":
+            field("Демонстраций (0–10)").fill("5")
         click("Рассчитать")
         see("Расчёт завершён")
         if method in ("relaxation", "finite_horizon"):
             page.get_by_role("button", name="К началу", exact=True).first.click()
+            see("Начальное состояние")
+            field("Подписи").select_option("ΔQ")
+            field("Подписи").select_option("P Q")
             click("Вперёд")
+            if method == "relaxation":
+                field("По вершинам").check()
+                field("Обновление вершины").select_option("1")
+                see("текущий проход")
+                assert "0.000 / 0.100" in page.locator('[data-vertex="2"]').last.text_content()
+                assert "0.000 / 0.000" in page.locator('[data-vertex="3"]').last.text_content()
+                assert page.locator('[data-vertex][opacity="0.55"]').count()
+                click("На весь экран / Esc")
+                page.wait_for_function("!!document.fullscreenElement")
+                capture("relaxation")
+                click("На весь экран / Esc")
+                page.wait_for_function("!document.fullscreenElement")
+                field("По вершинам").uncheck()
+                click("Воспроизвести")
+                click("Пауза")
+            else:
+                see("До · t = 0")
+                field("Подписи").scroll_into_view_if_needed()
+                capture("horizon")
             see("P(")
             see("Q(")
             click("Назад")
@@ -90,6 +175,35 @@ def check(page, folder):
         if method == "monte_carlo":
             page.get_by_role("button", name="К началу", exact=True).first.click()
             see("Испытание 1")
+            field("Демонстрация").select_option("4")
+            see("Испытание 5")
+            field("Демонстрация").scroll_into_view_if_needed()
+            capture("walk")
+            with page.expect_download() as job:
+                click("Сохранить граф и расчёт")
+            _, saved = load_document(job.value.path())
+            assert len(saved["run"]["history"][0]["demos"]) == 5
+        assert "NaN" not in page.locator("body").inner_text()
+        assert "Infinity" not in page.locator("body").inner_text()
+    field("Метод").select_option("monte_carlo")
+    field("История").select_option("none")
+    field("Число испытаний").fill("100000000")
+    click("Рассчитать")
+    click("Остановить расчёт")
+    see("Остановлено пользователем")
+    field("Метод").select_option("finite_horizon")
+    for mode in ("none", "summary"):
+        field("История").select_option(mode)
+        click("Рассчитать")
+        see("Расчёт завершён")
+        assert bool(page.get_by_text("К началу", exact=True).count()) == (mode == "summary")
+    field("Быстрый расчёт без истории шагов").check()
+    click("Рассчитать")
+    see("Быстрый горизонт")
+    with page.expect_response("**/api/layout/") as response:
+        field("Вид графа").select_option("planar")
+    assert response.value.ok
+    see("Быстрый горизонт")
     page.locator("select").first.select_option("example6_lattice3d.json")
     click("Открыть пример")
     page.get_by_text("Слой", exact=False).last.wait_for()
@@ -100,11 +214,29 @@ def check(page, folder):
             assert r.value.ok
         else:
             field("Вид графа").select_option(mode)
+    from core.generators import grid
+
+    for side in [2, 3, 4, 5, 10]:
+        cube = grid([side] * 3)
+        path.write_text(json.dumps({"schema_version": 1, "graph": cube.to_dict()}))
+        with page.expect_response("**/api/graph/validate/") as response:
+            page.locator("input[type=file]").set_input_files(path)
+        assert response.value.ok
+        see("Вершин " + str(side**3))
+        field("Слой").select_option("0")
+        field("Соседние слои").check()
+        page.wait_for_function(
+            "n=>document.querySelectorAll('[data-vertex]').length===n", arg=2 * side**2
+        )
+        if side == 10:
+            graph_view.evaluate("e=>e.scrollIntoView({block:'center'})")
+            capture("cube")
+        click("Сбросить вид")
     assert not errors, errors
     print("Проверки браузера пройдены")
 
 
-def large(page, folder):
+def large(page, folder, size):
     result = {}
 
     def timed(key, fn):
@@ -113,7 +245,7 @@ def large(page, folder):
         result[key] = time.perf_counter() - t
         return v
 
-    g = timed("generation", lambda: graph(100))
+    g = timed("generation", lambda: graph(size))
     doc = {"schema_version": 1, "graph": g.to_dict()}
     timed("validation", lambda: decode_document(doc))
     payload = timed("serialization", lambda: json.dumps(doc).encode())
@@ -127,7 +259,11 @@ def large(page, folder):
         with page.expect_response("**/api/graph/validate/") as response:
             page.locator("input[type=file]").set_input_files(path)
         result["response_bytes"] = len(response.value.body())
-        page.get_by_text("Большой граф", exact=False).first.wait_for()
+        page.get_by_text("Вершин " + str(size * size), exact=True).wait_for()
+        if size >= 25:
+            page.get_by_text("Большой граф", exact=False).first.wait_for()
+        else:
+            page.get_by_label("История", exact=True).select_option("none")
         page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(0))))")
 
     timed("upload_to_paint", upload)
@@ -141,10 +277,13 @@ def large(page, folder):
 
     timed("calculate_to_status", calculate)
     result["heap_bytes"] = page.evaluate("performance.memory.usedJSHeapSize")
-    (out / "large.json").write_text(json.dumps(result, indent=2))
+    (OUT / ("large.json" if size == 100 else f"grid_{size}.json")).write_text(
+        json.dumps(result, indent=2)
+    )
 
 
 if __name__ == "__main__":
+    OUT.mkdir(exist_ok=True)
     server = Popen([sys.executable, "manage.py", "runserver", "127.0.0.1:8098", "--noreload"])
     try:
         with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
@@ -152,8 +291,13 @@ if __name__ == "__main__":
                 executable_path=os.getenv("CHROMIUM"), args=["--enable-precise-memory-info"]
             )
             page = browser.new_page()
-            check(page, Path(tmp))
-            large(page, Path(tmp))
+            try:
+                check(page, Path(tmp))
+            except Exception:
+                print(page.locator("body").inner_text()[-1600:])
+                raise
+            for side in (10, 25, 50, 100):
+                large(page, Path(tmp), side)
             browser.close()
     finally:
         server.terminate()

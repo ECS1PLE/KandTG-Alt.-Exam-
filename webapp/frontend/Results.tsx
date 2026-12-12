@@ -1,3 +1,4 @@
+import { expand } from "./frames";
 import { useState } from "react";
 import { Lesson, Playback, type LessonGraph } from "./Lesson";
 import * as ui from "./ui";
@@ -194,29 +195,49 @@ export function Results({
   start,
 }: ResultsProps) {
   const index = selectedIndex ?? history.length - 1;
-  const item = history[index];
+  const item = expand(history[index], graph);
   return (
-    <section className={ui.panel}>
-      <h2 className={ui.heading}>Результаты</h2>
+    <section
+      className={
+        ui.panel + " overflow-auto fullscreen:h-screen fullscreen:w-screen"
+      }
+    >
+      <button
+        className={ui.button + " float-right ml-2"}
+        onClick={(e) =>
+          document.fullscreenElement
+            ? document.exitFullscreen()
+            : e.currentTarget.parentElement?.requestFullscreen()
+        }
+      >
+        На весь экран / Esc
+      </button>
+      <h2 className="mb-1 text-lg font-bold">Результаты</h2>
       {result && "return_probability" in result && (
-        <div className="mb-3 rounded-lg bg-[#eaf5ee] p-3.5">
-          <h3 className={ui.subheading}>Итог для старта {start}</h3>
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-[#eaf5ee] p-2 text-sm">
+          <h3 className="font-semibold">Итог для старта {start}</h3>
           <ReturnEstimate estimate={result} />
-          <p>
-            Первое испытание · {trajectoryOutcomes[result.trajectory_status]} ·
-            шагов {result.trajectory.length - 1}
-          </p>
-          <a
-            className="mt-2 inline-block text-[#196396] underline"
-            href="#polya-trajectory"
-          >
-            Траектория на графе
-          </a>
+          {!!result.trajectory.length && (
+            <>
+              {" "}
+              <p>
+                Первое испытание ·{" "}
+                {trajectoryOutcomes[result.trajectory_status]} · шагов{" "}
+                {result.trajectory.length - 1}
+              </p>
+              <a
+                className="mt-2 inline-block text-[#196396] underline"
+                href="#polya-trajectory"
+              >
+                Траектория на графе
+              </a>
+            </>
+          )}
         </div>
       )}
       {result && !("return_probability" in result) && (
-        <div className="mb-3 rounded-lg bg-[#eaf5ee] p-3.5">
-          <h3 className={ui.subheading}>Итог для старта {start}</h3>
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-[#eaf5ee] p-2 text-sm">
+          <h3 className="font-semibold">Итог для старта {start}</h3>
           <strong>
             {Object.entries(outcomeLabels)
               .flatMap(([k, label]) => {
@@ -227,11 +248,14 @@ export function Results({
               })
               .join("　")}
           </strong>
+          {result.matrix && <Matrix info={result.matrix} />}
           {"converged" in result && (
-            <p className="my-3">
-              {result.converged
-                ? "Достигнута точность"
-                : "Достигнут лимит итераций"}{" "}
+            <p>
+              {result.no_unknowns
+                ? "Нет неизвестных вершин"
+                : result.converged
+                  ? "Достигнута точность"
+                  : "Достигнут лимит итераций"}{" "}
               · проходов {result.iterations}
             </p>
           )}
@@ -242,54 +266,55 @@ export function Results({
       )}
       {item && (
         <>
-          <Playback index={index} length={history.length} select={select} />
-          <label className={ui.label}>
-            История расчёта{" "}
-            <input
-              className={ui.field}
-              type="range"
-              min="0"
-              max={history.length - 1}
-              value={index}
-              onChange={(e) => select(Number(e.target.value))}
-            />
-          </label>
-          <div className={ui.controls + " mb-3"}>
-            <button
-              className={ui.button}
-              disabled={index === 0}
-              onClick={() => select(index - 1)}
-            >
-              Назад
-            </button>
-            <button
-              className={ui.button}
-              disabled={index + 1 >= history.length}
-              onClick={() => select(index + 1)}
-            >
-              Вперёд
-            </button>
-            <button
-              className={ui.button}
-              disabled={selectedIndex === null}
-              onClick={() => select(null)}
-            >
-              К последнему шагу
-            </button>
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-white py-1 text-sm">
+            <Playback index={index} length={history.length} select={select} />
+            <label className={ui.label}>
+              История расчёта{" "}
+              <input
+                className={ui.field}
+                type="range"
+                min="0"
+                max={history.length - 1}
+                value={index}
+                onChange={(e) => select(Number(e.target.value))}
+              />
+            </label>
+            <div className={ui.controls}>
+              <button
+                className={ui.button}
+                disabled={index === 0}
+                onClick={() => select(index - 1)}
+              >
+                Назад
+              </button>
+              <button
+                className={ui.button}
+                disabled={index + 1 >= history.length}
+                onClick={() => select(index + 1)}
+              >
+                Вперёд
+              </button>
+              <button
+                className={ui.button}
+                disabled={selectedIndex === null}
+                onClick={() => select(null)}
+              >
+                К последнему шагу
+              </button>
+            </div>
+            <h3 className={"font-semibold"}>
+              {"stage" in item
+                ? item.stage === "system"
+                  ? "Система составлена · неизвестных " + item.unknowns
+                  : "Решение системы"
+                : "iteration" in item
+                  ? "Итерация " + item.iteration
+                  : "step" in item
+                    ? "Шаг " + item.step
+                    : "Испытаний " + item.trials}
+            </h3>
           </div>
-          <h3 className={ui.subheading}>
-            {"stage" in item
-              ? item.stage === "system"
-                ? "Система составлена · неизвестных " + item.unknowns
-                : "Решение системы"
-              : "iteration" in item
-                ? "Итерация " + item.iteration
-                : "step" in item
-                  ? "Шаг " + item.step
-                  : "Испытаний " + item.trials}
-          </h3>
           <Lesson
-            key={index}
             graph={graph}
             classes={classes}
             classNames={classNames}
@@ -308,9 +333,13 @@ export function Results({
                     format(item.max_outcome_error)}
               </p>
               <p>
-                Максимальное |ΔP| = {format(item.max_delta)} · остановка при
-                максимальной ошибке по исходам ≤ {item.tolerance}
+                Лимит {item.limit} · ошибка по исходам{" "}
+                {format(item.max_outcome_error)} · Максимальное |ΔP| ={" "}
+                {item.iteration ? format(item.max_delta) : "—"} · |ΔQ|max ={" "}
+                {item.iteration ? format(item.max_delta_q) : "—"} · остановка
+                при максимальной ошибке по исходам ≤ {item.tolerance}
               </p>
+              <small>Итог полного прохода</small>
               {item.red && (
                 <Values
                   values={Object.fromEntries(
@@ -351,6 +380,8 @@ export function Results({
           {"return_probability" in item && <ReturnEstimate estimate={item} />}
           {"abs_error" in item && (
             <p className="my-3">
+              Стандартная ошибка P ≈{" "}
+              {format(Math.sqrt((item.P * (1 - item.P)) / item.trials))} ·
               Зелёных {item.counts.P} · красных {item.counts.Q} · тупиков{" "}
               {item.counts.D} · по лимиту {item.counts.timeout} · P ={" "}
               {format(item.P)}　Q = {format(item.Q)}　Невозможно ={" "}
@@ -366,5 +397,38 @@ export function Results({
         исчерпан.
       </small>
     </section>
+  );
+}
+
+function Matrix({
+  info: m,
+}: {
+  info: NonNullable<Extract<Result, { P: number }>["matrix"]>;
+}) {
+  const bits = m.horizon.toString(2);
+  return (
+    <div className="mt-2">
+      <b>Быстрый горизонт · {m.horizon}</b>
+      <p>
+        {m.algorithm === "initial"
+          ? "Нулевой горизонт. Возвращены начальные условия."
+          : m.algorithm === "repeat"
+            ? "Последовательное умножение CSR на четыре столбца. Для такого числа вершин и горизонта избегаем заполнения степеней."
+            : "Бинарное возведение. Горизонт вне диапазона последовательного режима. H = " +
+              bits +
+              "₂ = " +
+              [...bits]
+                .flatMap((b, i) =>
+                  b === "1" ? [2 ** (bits.length - 1 - i)] : [],
+                )
+                .join(" + ") +
+              ". К таблице B применяются выбранные степени M."}
+      </p>
+      <p>
+        {m.size} × {m.size} · ненулевых {m.nnz} · возведений в квадрат{" "}
+        {m.squares} · умножений на блок {m.blocks} ({4 * m.blocks} векторов) ·{" "}
+        {m.seconds.toPrecision(4)} с
+      </p>
+    </div>
   );
 }
