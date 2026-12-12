@@ -40,7 +40,7 @@ def green_probability(transitions, terminal, start_id, horizon):
     return values[start_id]
 
 
-def matrix_horizon(graph, transitions, terminal, horizon):
+def matrix_horizon(graph, transitions, terminal, horizon, *, binary_only=False):
     values = initial_values(graph, terminal)
     if horizon == 0:
         return values
@@ -61,11 +61,20 @@ def matrix_horizon(graph, transitions, terminal, horizon):
     n = len(index)
     power = csr_matrix((weights, columns, offsets), shape=(n, n))
     result = np.array(list(values.values()))
+    if not binary_only and ((n > 1000 and horizon <= 10000) or (n >= 64 and horizon <= 100)):
+        for _ in range(horizon):
+            result = power @ result
+        horizon = 0
     while horizon:
         if horizon & 1:
             result = power @ result
         horizon >>= 1
         if horizon:
+            if n > 2000:
+                degrees = np.diff(power.indptr).astype(np.int64)
+                products = degrees[power.indices].sum()
+                if products > 50000000:
+                    raise GraphError('MATRIX_TOO_LARGE', 'Степень матрицы слишком плотная. Уменьшите T или отключите быстрый режим.')
             power = power @ power
     return {key: tuple(map(float, result[i])) for key, i in index.items()}
 

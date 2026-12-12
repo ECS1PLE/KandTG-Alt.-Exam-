@@ -1,12 +1,25 @@
+import warnings
 from math import fsum
 from random import Random
-import warnings
 
 from core.errors import GraphError, require
 from core.model import Graph, is_number
-from .probability import OUTCOMES, build_system, normalize_weights, reachability, sample_target
-from .horizon import green_probability, horizon_snapshot, matrix_horizon, steps, terminal_states
+
+from .horizon import (
+    green_probability,
+    horizon_snapshot,
+    matrix_horizon,
+    steps,
+    terminal_states,
+)
 from .polya import polya_events
+from .probability import (
+    OUTCOMES,
+    build_system,
+    normalize_weights,
+    reachability,
+    sample_target,
+)
 
 DEFAULTS = {
     'exact': {},
@@ -89,14 +102,22 @@ def infinite_result(values, start_id):
             'by_vertex': {k: distribution(v) for k, v in values.items()}}
 
 
-def relaxation_events(graph, system, parameters, start_id):
+def relaxation_events(graph, system, parameters, start_id, history_mode):
     reference = exact_outcomes(system)
     values = {key: system.fixed.get(key, (0.0, 0.0, 0.0)) for key in graph.by_id}
     iteration, delta = 0, 0.0
     while True:
         errors = [max(abs(v[j] - reference[key][j]) for key, v in values.items()) for j in range(len(OUTCOMES))]
-        yield {'event': {'iteration': iteration, 'probabilities': {k: v[0] for k, v in values.items()},
-                         'max_abs_error': errors[0], 'max_outcome_error': max(errors), 'max_delta': delta}}
+        if history_mode != 'none':
+            event = {'iteration': iteration, 'max_abs_error': errors[0], 'max_outcome_error': max(errors),
+                         'max_delta': delta, 'tolerance': parameters['tolerance']}
+            if history_mode == 'full':
+                event['probabilities'] = {k: v[0] for k, v in values.items()}
+                event['red'] = {k: v[1] for k, v in values.items()}
+                event['other'] = {k: v[2] for k, v in values.items()}
+                if not iteration:
+                    event['order'] = list(system.unknowns)
+            yield {'event': event}
         if max(errors) <= parameters['tolerance'] or iteration >= parameters['max_iterations']:
             break
         delta = 0.0
@@ -110,7 +131,7 @@ def relaxation_events(graph, system, parameters, start_id):
             'max_abs_error': errors[0], 'max_outcome_error': max(errors)}
 
 
-def monte_carlo_events(graph, analysis, transitions, parameters, start_id):
+def monte_carlo_events(graph, analysis, transitions, parameters, start_id, history_mode):
     limit = parameters['max_steps']
     terminal = analysis.certain if limit is None else terminal_states(graph, analysis)
     if start_id in terminal:
@@ -121,64 +142,80 @@ def monte_carlo_events(graph, analysis, transitions, parameters, start_id):
         reference = green_probability(transitions, terminal, start_id, limit)
     random = Random(parameters['seed'])
     counts = dict.fromkeys((*OUTCOMES, 'timeout'), 0)
+    route = [start_id]
     for trial in range(1, parameters['samples'] + 1):
         current, step = start_id, 0
         while current not in terminal and step != limit:
             current = sample_target(transitions[current], random.random())
             step += 1
+            if history_mode == 'full' and trial == 1 and step <= 500:
+                route.append(current)
+        if trial == 1:
+            first_steps = step
         counts[terminal.get(current, 'timeout')] += 1
         if trial % parameters['batch_size'] == 0 or trial == parameters['samples']:
             ratios = {key: count / trial for key, count in counts.items()}
             ratios['U'] = (counts['D'] + counts['timeout']) / trial
             event = {'trials': trial, **ratios, 'abs_error': abs(ratios['P'] - reference)}
-            yield {'event': event}
+            if history_mode != 'none':
+                detail = {'counts': counts.copy()}
+                if history_mode == 'full' and trial == min(parameters['batch_size'], parameters['samples']):
+                    detail.update(route=route, truncated=first_steps > 500)
+                yield {'event': {**event, **detail}}
     return {**event, 'outcome_counts': counts,
             'counts': {'P': counts['P'], 'Q': counts['Q'], 'U': counts['D'] + counts['timeout']},
             ('reference_P' if limit is None else 'finite_horizon_P'): reference}
 
 
-def calculation_events(graph: Graph, method='exact', parameters=None, start_id=None):
+def calculation_events(graph: Graph, method='exact', parameters=None, start_id=None, history_mode='full'):
+    require(history_mode in ('none', 'summary', 'full'), 'INVALID_PARAMETER', 'История: none, summary, full.')
     parameters = validate_parameters(method, parameters)
     start_id = graph.start_id if start_id is None else start_id
     require(type(start_id) is str and start_id in graph.by_id, 'INVALID_START',
             'Для расчёта выберите существующую стартовую вершину.', 'start_id')
     if method == 'polya':
-        result = yield from polya_events(graph, parameters, start_id)
+        result = yield from polya_events(graph, parameters, start_id, history_mode)
     else:
-        result = yield from absorption_events(graph, method, parameters, start_id)
+        result = yield from absorption_events(graph, method, parameters, start_id, history_mode)
     yield {'completed': {'method': method, 'start_id': start_id, 'parameters': parameters,
                          'graph_revision': graph.revision, 'result': result}}
 
 
-def absorption_events(graph, method, parameters, start_id):
+def absorption_events(graph, method, parameters, start_id, history_mode):
     analysis = reachability(graph)
     transitions = normalize_weights(graph)
     if method in ('exact', 'relaxation'):
         system = build_system(graph, analysis, transitions)
         if method == 'exact':
-            yield {'event': {'stage': 'system', 'unknowns': len(system.unknowns),
+            if history_mode == 'full':
+                yield {'event': {'stage': 'system', 'unknowns': len(system.unknowns),
                              'probabilities': system.boundary}}
             result = infinite_result(exact_outcomes(system), start_id)
-            yield {'event': {'stage': 'solution', 'by_vertex': result['by_vertex']}}
+            if history_mode == 'full':
+                yield {'event': {'stage': 'solution', 'by_vertex': result['by_vertex']}}
         else:
-            result = yield from relaxation_events(graph, system, parameters, start_id)
+            result = yield from relaxation_events(graph, system, parameters, start_id, history_mode)
     elif method == 'monte_carlo':
-        result = yield from monte_carlo_events(graph, analysis, transitions, parameters, start_id)
+        result = yield from monte_carlo_events(graph, analysis, transitions, parameters, start_id, history_mode)
     else:
         terminal = terminal_states(graph, analysis)
         if parameters['fast']:
             values = matrix_horizon(graph, transitions, terminal, parameters['T'])
         else:
             for step, values in steps(graph, transitions, terminal, parameters['T']):
-                yield {'event': {'step': step, **horizon_snapshot(values)}}
+                if history_mode == 'full':
+                    yield {'event': {'step': step, **horizon_snapshot(values)}}
+                elif history_mode == 'summary':
+                    yield {'event': {'step': step, 'max_horizon_gap': max(v[3] for v in values.values()),
+                                     **dict(zip((*OUTCOMES, 'timeout'), values[start_id]))}}
         p, q, d, timeout = values[start_id]
         result = {'P': p, 'Q': q, 'D': d, 'timeout': timeout, 'U': d + timeout, **horizon_snapshot(values)}
     return result
 
 
-def solve(graph: Graph, method='exact', parameters=None, start_id=None, emit=None, cancel=None):
+def solve(graph: Graph, method='exact', parameters=None, start_id=None, emit=None, cancel=None, history_mode='full'):
     history = []
-    for message in calculation_events(graph, method, parameters, start_id):
+    for message in calculation_events(graph, method, parameters, start_id, history_mode):
         if cancel and cancel():
             raise GraphError('CANCELLED', 'Расчёт отменён.')
         if 'completed' in message:

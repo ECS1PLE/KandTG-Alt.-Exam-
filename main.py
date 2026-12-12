@@ -1,3 +1,4 @@
+from app import lattice
 import sys
 from core import Graph, GraphService
 from core.errors import GraphError
@@ -22,7 +23,7 @@ def main():
     parser.add_argument("--view3d", action="store_true", help="открыть интерактивное трёхмерное окно")
     parser.add_argument("--method", choices=tuple(DEFAULTS), help="один расчёт вместо интерактивного ввода")
     parser.add_argument("--start", metavar="ВЕРШИНА", help="строковый идентификатор стартовой вершины")
-    parser.add_argument("--T", metavar="ШАГИ", type=int, help="число шагов finite_horizon")
+    parser.add_argument("--T", "--horizon", metavar="ШАГИ", type=int, help="число шагов finite_horizon")
     parser.add_argument("--samples", metavar="ИСПЫТАНИЯ", type=int)
     parser.add_argument("--seed", metavar="ЗНАЧЕНИЕ", type=int)
     parser.add_argument("--fast", action="store_true", default=None, help="конечный горизонт возведением матрицы в степень")
@@ -33,8 +34,14 @@ def main():
     parser.add_argument("--tolerance", metavar="ТОЧНОСТЬ", type=float)
     parser.add_argument("--max-iterations", metavar="ИТЕРАЦИИ", type=int)
     parser.add_argument("--output", metavar="ФАЙЛ", help="сохранить граф, настройки, историю и результат в JSON")
+    parser.add_argument("--history", choices=("none", "summary", "full"), default="full")
+    lattice.register(parser)
     args = parser.parse_args()
     try:
+        if args.command:
+            return lattice.run(args, parser)
+        if args.fast and args.method != "finite_horizon":
+            parser.error("--fast требует --method finite_horizon (горизонт задаётся через --T)")
         extra = {}
         if args.load:
             graph, extra = load_document(args.load)
@@ -56,7 +63,7 @@ def main():
             if args.unlimited:
                 parameters['max_steps'] = None
             service.extra['run'] = {'method': args.method, 'parameters': validate_parameters(args.method, parameters)}
-            cli.calculate()
+            cli.calculate(args.history)
             if args.output:
                 save_document(args.output, service.document())
             return

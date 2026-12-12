@@ -1,0 +1,6 @@
+Linux-6.18.64-x86_64-with-glibc2.41 3.12.16
+numpy 2.3.5
+scipy 1.17.0
+matplotlib 3.10.8
+networkx 3.7
+django 5.2.20

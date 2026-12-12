@@ -3,3 +3,5 @@ __pycache__/
 graph.svg
 docs/verification.md
 Ch1_week3_Vavilov.docx
+node_modules/
+webapp/build/

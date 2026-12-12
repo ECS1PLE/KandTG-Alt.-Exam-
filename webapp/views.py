@@ -75,7 +75,7 @@ def validate(request):
 def run(request):
     data = body(request)
     graph, extra = decode_document(data.get('document'))
-    run = solve(graph, data.get('method', 'exact'), data.get('parameters'), data.get('start_id'))
+    run = solve(graph, data.get('method', 'exact'), data.get('parameters'), data.get('start_id'), history_mode=data.get('history_mode','full'))
     document = {'schema_version': 1, 'graph': graph.to_dict(), **extra, 'run': run}
     return response({**run, 'document': document})
 
@@ -101,7 +101,9 @@ def events(request):
     def stream():
         try:
             for message in calculation_events(graph, data.get('method', 'exact'),
-                                              data.get('parameters'), data.get('start_id')):
+                                              data.get('parameters'), data.get('start_id'), history_mode=data.get('history_mode','full')):
+                if data.get("compact") and "step" in message.get("event", {}):
+                    message["event"].pop("by_vertex", None)
                 yield json.dumps(message, ensure_ascii=False, allow_nan=False) + '\n'
         except GraphError as error:
             yield json.dumps({'error': error.to_dict()}, ensure_ascii=False) + '\n'
@@ -124,3 +126,22 @@ def asset(request, name):
     if not path.is_file():
         raise Http404
     return FileResponse(path.open('rb'), content_type='text/javascript' if name.endswith('.js') else 'text/css')
+
+
+@require_POST
+@errors
+def lattice(request):
+    from methods.lattice import prepare, experiment
+    params = prepare(body(request), web=True)
+    lines = (json.dumps(event, allow_nan=False) + '\n' for event in experiment(*params))
+    return StreamingHttpResponse(lines, content_type='application/x-ndjson',
+                                 headers={'X-Accel-Buffering': 'no', 'Cache-Control': 'no-store'})
+
+
+@require_POST
+@errors
+def drawing(request):
+    from core.layout import layout
+    data = body(request)
+    graph, _ = decode_document(data.get('document'))
+    return response(layout(graph, data.get('mode')))

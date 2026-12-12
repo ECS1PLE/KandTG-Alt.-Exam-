@@ -92,7 +92,7 @@ class CLI:
         try:
             save_svg(self.svg_path, self.service.graph, self.selected_id, self.rotation)
             self.print(f"Изображение обновлено: {self.svg_path}")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError):
             self.print("Ошибка записи изображения: модель сохранена в памяти, изображение не обновлено.")
 
     def change(self, kind, payload):
@@ -112,12 +112,14 @@ class CLI:
         name, *pairs = args
         parameters = validate_parameters(name)
         for pair in pairs:
+            if pair == "--fast":
+                pair = "fast=1"
             key, sep, text = pair.partition("=")
             require(bool(sep) and key in parameters, "INVALID_PARAMETER", "Проверьте имена параметров метода.", "parameters")
             try:
                 if key == 'fast':
-                    require(text in ('0', '1'), 'INVALID_PARAMETER', 'Для fast укажите 0 или 1.', key)
-                    value = text == '1'
+                    require(text.lower() in ('0', '1', 'true', 'false'), 'INVALID_PARAMETER', 'Для fast укажите 0 или 1.', key)
+                    value = text.lower() in ('1', 'true')
                 elif key == 'max_steps' and text == 'none':
                     value = None
                 else:
@@ -159,13 +161,13 @@ class CLI:
             self.print(f"Испытаний {item['trials']}: " + ', '.join(
                 f"{key}={item[key]:.8g}" for key in ('P', 'Q', 'D', 'timeout', 'abs_error') if key in item))
         elif 'iteration' in item:
-            self.print(f"Итерация {item['iteration']}: {json.dumps(item['probabilities'], ensure_ascii=False)}; максимальное абсолютное отклонение от эталона={item['max_abs_error']:.10g}")
+            self.print(f"Итерация {item['iteration']}: {json.dumps(item.get('probabilities', {}), ensure_ascii=False)}; максимальное абсолютное отклонение от эталона={item['max_abs_error']:.10g}")
             if item.get('max_outcome_error', 0) > item['max_abs_error']:
                 self.print(f"Максимальная ошибка по всем исходам={item['max_outcome_error']:.10g}")
         else:
             self.print(display_data(item))
 
-    def calculate(self):
+    def calculate(self, history_mode='full'):
         settings = self.service.extra.get('run', {'method': 'exact', 'parameters': {}})
         method = settings.get('method', 'exact')
         analysis = reachability(self.service.graph)
@@ -173,7 +175,7 @@ class CLI:
             if v.role == 'ordinary':
                 self.print(f'{v.id} — {CLASS_NAMES[analysis.classes[v.id]]}')
         run = solve(self.service.graph, method, settings.get('parameters'),
-                    emit=self.print_history_item)
+                    emit=self.print_history_item, history_mode=history_mode)
         self.service.extra['run'] = run
         self.print(display_data(run['result']))
         if method == 'polya':
@@ -274,7 +276,7 @@ class CLI:
                 raise GraphError("INVALID_COMMAND", "Неизвестная команда или неверное число аргументов. Введите help.", "command")
         except GraphError as error:
             self.print(f"Ошибка: {error.message}")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError):
             self.print('Ошибка выполнения команды. Проверьте аргументы и доступность файла.')
         return True
 

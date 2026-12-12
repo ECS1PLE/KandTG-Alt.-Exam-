@@ -1,3 +1,4 @@
+import { Lattice } from "./Lattice";
 import * as ui from "./ui";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -37,16 +38,21 @@ interface Output {
 const empty: Output = { history: [], index: null, run: null };
 
 function App() {
+  const [lattice, setLattice] = useState(false);
   const [names, setNames] = useState<string[]>([]);
   const [file, setFile] = useState("example1_line5.json");
   const [doc, setDoc] = useState<GraphDocument | null>(null);
   const [classes, setClasses] = useState<Classes>({});
+  const [expanded, setExpanded] = useState(false);
   const [raw, setRaw] = useState("");
   const [dirty, setDirty] = useState(false);
   const [archived, setArchived] = useState<GraphDocument["run"]>(undefined);
+  const [detail, setDetail] = useState("full");
   const [editor, setEditor] = useState(false);
   const [method, setMethod] = useState<Method>("exact");
-  const [params, setParams] = useState<Record<string, string | number | boolean | null>>({});
+  const [params, setParams] = useState<
+    Record<string, string | number | boolean | null>
+  >({});
   const [output, setOutput] = useState(empty);
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
@@ -93,20 +99,25 @@ function App() {
     setArchived(run);
     setOutput(empty);
     setDirty(false);
+    setDetail(snapshot.graph.vertices.length > 500 ? "none" : "full");
     setDoc(snapshot);
     setGraphKey((k) => k + 1);
-    setRaw(JSON.stringify(snapshot, null, 2));
+    setRaw(expanded ? JSON.stringify(snapshot, null, 2) : "");
     setEditor(false);
     setStatus("Граф загружен.");
   }
   function load(read: (signal: AbortSignal) => Promise<DocumentResponse>) {
-    action(async (signal) => {
-      const data = await read(signal);
-      if (!signal.aborted) {
-        setClasses(data.classes);
-        apply(data.document);
-      }
-    }, "Проверка графа…", false);
+    action(
+      async (signal) => {
+        const data = await read(signal);
+        if (!signal.aborted) {
+          setClasses(data.classes);
+          apply(data.document);
+        }
+      },
+      "Проверка графа…",
+      false,
+    );
   }
   function validate(data: unknown, signal: AbortSignal) {
     return json<DocumentResponse>("/api/graph/validate/", data, signal);
@@ -123,9 +134,34 @@ function App() {
           v === null || typeof v === "boolean" ? v : Number(v),
         ]),
       );
+      const frames = Number(
+        parameters.T ??
+          parameters.max_iterations ??
+          Math.ceil(Number(parameters.samples) / Number(parameters.batch_size)),
+      );
+      if (
+        detail !== "none" &&
+        !parameters.fast &&
+        (frames > 50000 ||
+          (detail === "full" &&
+            ["relaxation", "finite_horizon"].includes(method) &&
+            frames * doc.graph.vertices.length > 200000)) &&
+        !window.confirm(
+          "Возможен большой объём истории. Для экономии памяти выберите сводку или отключите историю. Продолжить?",
+        )
+      ) {
+        setStatus("Отменено");
+        return;
+      }
       let lastPaint = -Infinity;
       for await (const message of events(
-        { document: doc, method, parameters },
+        {
+          document: doc,
+          method,
+          parameters,
+          history_mode: detail,
+          compact: true,
+        },
         signal,
       )) {
         if (signal.aborted) return;
@@ -146,7 +182,9 @@ function App() {
           const visibleHistory = history.slice();
           setOutput((previous) => ({ ...previous, history: visibleHistory }));
           if (history.length === 1 && document.visibilityState === "visible")
-            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            await new Promise<void>((resolve) =>
+              requestAnimationFrame(() => resolve()),
+            );
         }
       }
       throw new Error("Сервер завершил поток до получения результата.");
@@ -154,9 +192,14 @@ function App() {
   }
   const exportRun = output.run ?? archived;
   const result = output.run?.result;
-  const routeResult = result ?? (archived?.method === "polya" ? archived.result : undefined);
-  const trajectory = routeResult && typeof routeResult === "object" && "trajectory" in routeResult
-    ? routeResult.trajectory : undefined;
+  const routeResult =
+    result ?? (archived?.method === "polya" ? archived.result : undefined);
+  const trajectory =
+    routeResult &&
+    typeof routeResult === "object" &&
+    "trajectory" in routeResult
+      ? routeResult.trajectory
+      : undefined;
   function save() {
     action(
       async (signal) => {
@@ -180,229 +223,351 @@ function App() {
         <h1 className="mb-5 text-[clamp(30px,5vw,47px)] font-bold leading-tight tracking-[-0.05em]">
           Графы и вероятности
         </h1>
-      </header>
-      <section className={ui.panel}>
-        <h2 className={ui.heading}>Исходный граф</h2>
         <div className={ui.controls}>
-          <label className={ui.label}>
-            Пример
-            <select
-              className={ui.field}
-              value={file}
-              onChange={(e) => setFile(e.target.value)}
-            >
-              {names.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
           <button
-            className={ui.button}
-            onClick={() =>
-              load((s) =>
-                json<DocumentResponse>(
-                  "/api/examples/" + encodeURIComponent(file) + "/",
-                  undefined,
-                  s,
-                ),
-              )
-            }
+            className={lattice ? ui.button : ui.primary}
+            onClick={() => setLattice(false)}
           >
-            Открыть пример
+            Произвольный граф
           </button>
-          <label className={ui.label}>
-            Загрузить файл
-            <input
-              className={ui.field + " w-64"}
-              type="file"
-              accept=".json,application/json"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f)
-                  load(async (s) => validate(JSON.parse(await f.text()), s));
-                e.target.value = "";
-              }}
-            />
-          </label>
-        </div>
-        <details className="mt-3">
-          <summary className="cursor-pointer">Вставить JSON</summary>
-          <textarea
-            className={ui.textarea}
-            aria-label="JSON документа"
-            value={raw}
-            onChange={(e) => {
-              reset();
-              setDirty(true);
-              setRaw(e.target.value);
-              setStatus("Примените JSON, чтобы запустить расчёт.");
+          <button
+            className={lattice ? ui.primary : ui.button}
+            onClick={() => {
+              setLattice(true);
+              if (pending) reset();
             }}
-          />
-          {dirty && doc && (
-            <button className={ui.button} onClick={() => apply(doc)}>
-              Отменить ввод JSON
-            </button>
-          )}
-          <button
-            className={ui.button}
-            onClick={() => load((s) => validate(JSON.parse(raw), s))}
           >
-            Применить JSON
+            Эксперимент Пойа · бесконечная решётка
           </button>
-        </details>
-        {archived && (
-          <details className="mt-3">
-            <summary className="cursor-pointer">
-              Сохранённый расчёт из файла
-            </summary>
-            <pre className={ui.pre}>{JSON.stringify(archived, null, 2)}</pre>
-          </details>
-        )}
-        {graph && (
-          <>
-            <div className="mt-3 flex flex-wrap gap-x-4">
-              <span>Вершин {graph.vertices.length}</span>
-              <span>Переходов {graph.edges.length}</span>
-              <span>Старт {graph.start_id ?? "не выбран"}</span>
-            </div>
-            <GraphPanel key={graphKey} graph={graph} classes={classes} classNames={classNames} trajectory={trajectory} />
-            {editor ? (
-              <Editor
-                graph={graph}
-                close={() => {
-                  setEditor(false);
-                  setStatus("");
-                }}
-                pending={pending}
-                save={(g) => load((s) => validate({ ...doc, graph: g }, s))}
-              />
-            ) : (
+        </div>
+      </header>
+      {lattice ? (
+        <Lattice />
+      ) : (
+        <>
+          <section className={ui.panel}>
+            <h2 className={ui.heading}>Исходный граф</h2>
+            <div className={ui.controls}>
+              <label className={ui.label}>
+                Пример
+                <select
+                  className={ui.field}
+                  value={file}
+                  onChange={(e) => setFile(e.target.value)}
+                >
+                  {names.map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
               <button
                 className={ui.button}
-                disabled={pending}
-                onClick={() => setEditor(true)}
+                onClick={() =>
+                  load((s) =>
+                    json<DocumentResponse>(
+                      "/api/examples/" + encodeURIComponent(file) + "/",
+                      undefined,
+                      s,
+                    ),
+                  )
+                }
               >
-                Редактировать граф
+                Открыть пример
               </button>
-            )}
-          </>
-        )}
-      </section>
-      {doc && graph && !editor && !dirty && (
-        <section className={ui.panel}>
-          <h2 className={ui.heading}>Расчёт</h2>
-          <div className={ui.controls}>
-            <label className={ui.label}>
-              Старт
-              <select
-                className={ui.field}
-                aria-label="Старт"
-                value={graph.start_id ?? ""}
-                onChange={(e) => {
-                  reset();
-                  apply({
-                    ...doc,
-                    graph: {
-                      ...graph,
-                      start_id: e.target.value,
-                      revision: graph.revision + 1,
-                    },
-                  });
-                }}
-              >
-                <option disabled value="">
-                  Выберите вершину
-                </option>
-                {graph.vertices.map((v) => (
-                  <option key={v.id} value={v.id}>{v.id}</option>
-                ))}
-              </select>
-            </label>
-            <label className={ui.label}>
-              Метод
-              <select
-                className={ui.field}
-                aria-label="Метод"
-                value={method}
-                onChange={(e) => {
-                  reset();
-                  const selected = e.target.value as Method;
-                  setMethod(selected);
-                  setParams(defaults[selected]);
-                }}
-              >
-                {Object.entries(methods).map(([id, name]) => (
-                  <option value={id} key={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {method === "finite_horizon" && (
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={params.fast === true} onChange={(e) => {
-                  reset();
-                  setParams({ ...params, fast: e.target.checked });
-                }} />
-                Быстрый расчёт без истории шагов
-              </label>
-            )}
-            {method === "monte_carlo" && (
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={params.max_steps === null} onChange={(e) => {
-                  reset();
-                  setParams({ ...params, max_steps: e.target.checked ? null : defaults.monte_carlo.max_steps });
-                }} />
-                Без лимита шагов
-              </label>
-            )}
-            {Object.keys(defaults[method]).filter((k) => k !== "fast" && params[k] !== null).map((k) => (
-              <label className={ui.label} key={k}>
-                {labels[k]}
+              <label className={ui.label}>
+                Загрузить файл
                 <input
-                  className={ui.field + " w-40"}
-                  type="number"
-                  step={k === "tolerance" ? "any" : "1"}
-                  value={String(params[k] ?? "")}
+                  className={ui.field + " w-64"}
+                  type="file"
+                  accept=".json,application/json"
                   onChange={(e) => {
-                    reset();
-                    setParams({ ...params, [k]: e.target.value });
+                    const f = e.target.files?.[0];
+                    if (f)
+                      load(async (s) =>
+                        validate(JSON.parse(await f.text()), s),
+                      );
+                    e.target.value = "";
                   }}
                 />
               </label>
-            ))}
-          </div>
-          {method === "polya" && (
-            <p className={ui.note + " mt-3"}>
-              Оценка возврата в старт за заданное число шагов. Переходы учитывают веса рёбер.
-              Цвет цели не останавливает блуждание.
-            </p>
-          )}
-          <footer className={ui.controls + " mt-3"}>
-            <button
-              className={ui.primary}
-              disabled={pending || graph.start_id === null}
-              onClick={calculate}
+            </div>
+            <details
+              className="mt-3"
+              onToggle={(e) => {
+                const open = e.currentTarget.open;
+                setExpanded(open);
+                if (!dirty)
+                  setRaw(open && doc ? JSON.stringify(doc, null, 2) : "");
+              }}
             >
-              Рассчитать
-            </button>
-            <button className={ui.button} disabled={pending} onClick={save}>
-              Сохранить {exportRun ? "граф и расчёт" : "граф"}
-            </button>
-          </footer>
-        </section>
-      )}
-      <p className="my-3" role="status">
-        {status}
-      </p>
-      {graph && !editor && (output.run || output.history.length > 0) && (
-        <Results
-          history={output.history}
-          selectedIndex={output.index}
-          select={(index) => setOutput((previous) => ({ ...previous, index }))}
-          result={result}
-          start={graph.start_id}
-        />
+              <summary className="cursor-pointer">Вставить JSON</summary>
+              <textarea
+                className={ui.textarea}
+                aria-label="JSON документа"
+                value={raw}
+                onChange={(e) => {
+                  reset();
+                  setDirty(true);
+                  setRaw(e.target.value);
+                  setStatus("Примените JSON, чтобы запустить расчёт.");
+                }}
+              />
+              {dirty && doc && (
+                <button className={ui.button} onClick={() => apply(doc)}>
+                  Отменить ввод JSON
+                </button>
+              )}
+              <button
+                className={ui.button}
+                onClick={() => load((s) => validate(JSON.parse(raw), s))}
+              >
+                Применить JSON
+              </button>
+            </details>
+            {archived && (
+              <details className="mt-3">
+                <summary className="cursor-pointer">
+                  Сохранённый расчёт из файла
+                </summary>
+                <pre className={ui.pre}>
+                  {JSON.stringify(archived, null, 2)}
+                </pre>
+              </details>
+            )}
+            {graph && (
+              <>
+                <div className="mt-3 flex flex-wrap gap-x-4">
+                  <span>Вершин {graph.vertices.length}</span>
+                  <span>Переходов {graph.edges.length}</span>
+                  <span>Старт {graph.start_id ?? "не выбран"}</span>
+                </div>
+                {graph.vertices.length > 500 || graph.edges.length > 2000 ? (
+                  <p className={ui.note}>
+                    Большой граф · расчёт без отрисовки. Для редактирования
+                    используйте JSON.
+                  </p>
+                ) : (
+                  <>
+                    <GraphPanel
+                      change={
+                        pending || dirty || editor
+                          ? undefined
+                          : (g) =>
+                              load((s) => validate({ ...doc, graph: g }, s))
+                      }
+                      key={graphKey}
+                      graph={graph}
+                      classes={classes}
+                      classNames={classNames}
+                      trajectory={trajectory}
+                    />
+                    {editor ? (
+                      <Editor
+                        graph={graph}
+                        close={() => {
+                          setEditor(false);
+                          setStatus("");
+                        }}
+                        pending={pending}
+                        save={(g) =>
+                          load((s) => validate({ ...doc, graph: g }, s))
+                        }
+                      />
+                    ) : (
+                      <button
+                        className={ui.button}
+                        disabled={pending}
+                        onClick={() => setEditor(true)}
+                      >
+                        Редактировать граф
+                      </button>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </section>
+          {doc && graph && !editor && !dirty && (
+            <section className={ui.panel}>
+              <h2 className={ui.heading}>Расчёт</h2>
+              <div className={ui.controls}>
+                <label className={ui.label}>
+                  Старт
+                  {graph.vertices.length > 500 ? (
+                    <input
+                      key={graphKey}
+                      aria-label="Старт"
+                      className={ui.field}
+                      defaultValue={graph.start_id ?? ""}
+                      onBlur={(e) => {
+                        const id = e.target.value;
+                        if (id === graph.start_id) return;
+                        if (!graph.vertices.some((v) => v.id === id)) {
+                          setStatus("Неизвестная вершина");
+                          e.target.value = graph.start_id ?? "";
+                          return;
+                        }
+                        reset();
+                        apply({
+                          ...doc,
+                          graph: {
+                            ...graph,
+                            start_id: id,
+                            revision: graph.revision + 1,
+                          },
+                        });
+                      }}
+                    />
+                  ) : (
+                    <select
+                      className={ui.field}
+                      aria-label="Старт"
+                      value={graph.start_id ?? ""}
+                      onChange={(e) => {
+                        reset();
+                        apply({
+                          ...doc,
+                          graph: {
+                            ...graph,
+                            start_id: e.target.value,
+                            revision: graph.revision + 1,
+                          },
+                        });
+                      }}
+                    >
+                      <option disabled value="">
+                        Выберите вершину
+                      </option>
+                      {graph.vertices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.id}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+                <label className={ui.label}>
+                  Метод
+                  <select
+                    className={ui.field}
+                    aria-label="Метод"
+                    value={method}
+                    onChange={(e) => {
+                      reset();
+                      const selected = e.target.value as Method;
+                      setMethod(selected);
+                      setParams(defaults[selected]);
+                    }}
+                  >
+                    {Object.entries(methods).map(([id, name]) => (
+                      <option value={id} key={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={ui.label}>
+                  История
+                  <select
+                    className={ui.field}
+                    value={detail}
+                    onChange={(e) => {
+                      reset();
+                      setDetail(e.target.value);
+                    }}
+                  >
+                    <option value="full">Полная</option>
+                    <option value="summary">Сводка</option>
+                    <option value="none">Не сохранять</option>
+                  </select>
+                </label>
+                {method === "finite_horizon" && (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={params.fast === true}
+                      onChange={(e) => {
+                        reset();
+                        setParams({ ...params, fast: e.target.checked });
+                      }}
+                    />
+                    Быстрый расчёт без истории шагов
+                  </label>
+                )}
+                {method === "monte_carlo" && (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={params.max_steps === null}
+                      onChange={(e) => {
+                        reset();
+                        setParams({
+                          ...params,
+                          max_steps: e.target.checked
+                            ? null
+                            : defaults.monte_carlo.max_steps,
+                        });
+                      }}
+                    />
+                    Без лимита шагов
+                  </label>
+                )}
+                {Object.keys(defaults[method])
+                  .filter((k) => k !== "fast" && params[k] !== null)
+                  .map((k) => (
+                    <label className={ui.label} key={k}>
+                      {labels[k]}
+                      <input
+                        className={ui.field + " w-40"}
+                        type="number"
+                        step={k === "tolerance" ? "any" : "1"}
+                        value={String(params[k] ?? "")}
+                        onChange={(e) => {
+                          reset();
+                          setParams({ ...params, [k]: e.target.value });
+                        }}
+                      />
+                    </label>
+                  ))}
+              </div>
+              {method === "polya" && (
+                <p className={ui.note + " mt-3"}>
+                  Оценка возврата в старт за заданное число шагов. Переходы
+                  учитывают веса рёбер. Цвет цели не останавливает блуждание.
+                </p>
+              )}
+              <footer className={ui.controls + " mt-3"}>
+                <button
+                  className={ui.primary}
+                  disabled={pending || graph.start_id === null}
+                  onClick={calculate}
+                >
+                  Рассчитать
+                </button>
+                <button className={ui.button} disabled={pending} onClick={save}>
+                  Сохранить {exportRun ? "граф и расчёт" : "граф"}
+                </button>
+              </footer>
+            </section>
+          )}
+          <p className="my-3" role="status">
+            {status}
+          </p>
+          {graph && !editor && (output.run || output.history.length > 0) && (
+            <Results
+              graph={graph}
+              classes={classes}
+              classNames={classNames}
+              history={output.history}
+              selectedIndex={output.index}
+              select={(index) =>
+                setOutput((previous) => ({ ...previous, index }))
+              }
+              result={result}
+              start={graph.start_id}
+            />
+          )}
+        </>
       )}
     </>
   );

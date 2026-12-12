@@ -41,7 +41,15 @@ export async function* events(
   data: CalculationRequest,
   signal: AbortSignal,
 ): AsyncGenerator<StreamMessage> {
-  const response = await request("/api/run/events/", data, signal);
+  yield* stream<StreamMessage>("/api/run/events/", data, signal);
+}
+
+export async function* stream<T>(
+  url: string,
+  data: unknown,
+  signal: AbortSignal,
+): AsyncGenerator<T> {
+  const response = await request(url, data, signal);
   const reader = response
     .body!.pipeThrough(new TextDecoderStream())
     .getReader();

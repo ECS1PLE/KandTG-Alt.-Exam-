@@ -17,7 +17,7 @@ def walk(transitions, start, max_steps, random, trajectory=None):
     return 'step_limit'
 
 
-def polya_events(graph, parameters, start):
+def polya_events(graph, parameters, start, history_mode='full'):
     transitions = normalize_weights(graph, absorbing_goals=False)
     random = Random(parameters['seed'])
     max_steps = parameters['max_steps']
@@ -31,5 +31,6 @@ def polya_events(graph, parameters, start):
             returns += walk(transitions, start, max_steps, random) == 'returned'
         if trial % batch_size == 0 or trial == samples:
             estimate = {'trials': trial, 'returns': returns, 'return_probability': returns / trial}
-            yield {'event': estimate}
+            if history_mode != "none":
+                yield {'event': estimate}
     return {**estimate, 'trajectory': trajectory, 'trajectory_status': trajectory_status}

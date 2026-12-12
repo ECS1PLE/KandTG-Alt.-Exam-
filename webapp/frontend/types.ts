@@ -1,4 +1,5 @@
-export type Method = "exact" | "relaxation" | "monte_carlo" | "finite_horizon" | "polya";
+export type Method =
+  "exact" | "relaxation" | "monte_carlo" | "finite_horizon" | "polya";
 
 export interface Vertex {
   id: string;
@@ -37,6 +38,10 @@ export type Outcomes = { P: number; Q: number; D: number; timeout?: number };
 export type VertexValues = Record<string, Outcomes>;
 
 export interface RelaxationStep {
+  other?: Probabilities;
+  red?: Probabilities;
+  order?: string[];
+  tolerance: number;
   iteration: number;
   probabilities: Probabilities;
   max_abs_error: number;
@@ -60,15 +65,31 @@ export type Step =
   | PolyaEstimate
   | { stage: "system"; unknowns: number; probabilities: Probabilities }
   | { stage: "solution"; by_vertex: VertexValues }
-  | { step: number; outcomes_by_vertex: VertexValues; max_horizon_gap: number }
-  | (Outcomes & { trials: number; abs_error: number });
+  | {
+      P?: number;
+      Q?: number;
+      D?: number;
+      timeout?: number;
+      step: number;
+      outcomes_by_vertex: VertexValues;
+      max_horizon_gap: number;
+    }
+  | (Outcomes & {
+      trials: number;
+      abs_error: number;
+      counts: Probabilities;
+      route?: string[];
+      truncated?: boolean;
+    });
 
-export type Result = PolyaResult | (Outcomes & {
-  outcomes_by_vertex?: VertexValues;
-  converged?: boolean;
-  iterations?: number;
-  abs_error?: number;
-});
+export type Result =
+  | PolyaResult
+  | (Outcomes & {
+      outcomes_by_vertex?: VertexValues;
+      converged?: boolean;
+      iterations?: number;
+      abs_error?: number;
+    });
 
 export interface Completed {
   method: Method;
@@ -79,9 +100,7 @@ export interface Completed {
 }
 
 export type StreamMessage =
-  | { event: Step }
-  | { completed: Completed }
-  | { error: ApiError };
+  { event: Step } | { completed: Completed } | { error: ApiError };
 export interface ApiError {
   path?: string;
   message: string;
@@ -91,4 +110,6 @@ export interface CalculationRequest {
   document: GraphDocument;
   method: Method;
   parameters: Parameters;
+  history_mode?: string;
+  compact?: boolean;
 }
