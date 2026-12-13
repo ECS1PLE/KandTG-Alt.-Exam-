@@ -1,3 +1,4 @@
+import { Zoom } from "./Viewport";
 import { expand } from "./frames";
 import type { VertexValues } from "./types";
 import { useEffect, useState } from "react";
@@ -35,7 +36,7 @@ export function Playback({
     return () => clearTimeout(timer);
   }, [index, length, ms, playing, select]);
   return (
-    <div className={ui.controls + " my-1 text-sm"}>
+    <div className={ui.controls + " my-1 text-base"}>
       <button
         className={ui.button}
         onClick={() => {
@@ -150,6 +151,7 @@ function Walk({
 }: LessonGraph & { demos: Demo[] }) {
   const [selected, setSelected] = useState(0),
     [step, setStep] = useState(0);
+  const [zoom, setZoom] = useState(1);
   const demo = demos[selected] ?? demos[0];
   if (!demo) return null;
   const { route, draws, steps, trial, outcome } = demo;
@@ -180,17 +182,21 @@ function Walk({
       </h3>
       <Playback nested index={step} length={route.length} select={setStep} />
       {graph.vertices.length <= 500 && graph.edges.length <= 2000 && (
-        <GraphDrawing
-          graph={graph}
-          classes={classes}
-          classNames={classNames}
-          path={route.slice(0, step + 1)}
-          current={id}
-          focus={next ? id : undefined}
-          angle={32}
-          layers={false}
-          coordinateLabels={false}
-        />
+        <>
+          <Zoom value={zoom} set={setZoom} />
+          <GraphDrawing
+            zoom={zoom}
+            graph={graph}
+            classes={classes}
+            classNames={classNames}
+            path={route.slice(0, step + 1)}
+            current={id}
+            focus={next ? id : undefined}
+            angle={32}
+            layers={false}
+            coordinateLabels={false}
+          />
+        </>
       )}
       {next && (
         <>
@@ -262,6 +268,15 @@ export function Lesson({
   const cur = expand(history[index], graph),
     prev = table(expand(history[index - 1], graph)),
     end = table(cur);
+  if ("stage" in cur)
+    return (
+      <Exact
+        graph={graph}
+        classes={classes}
+        classNames={classNames}
+        frame={cur}
+      />
+    );
   if ("abs_error" in cur)
     return (
       <Walk
@@ -406,7 +421,7 @@ export function Lesson({
             : "У остальных вершин время ещё не истекало ни на одном переходе. На горизонте 0 их timeout равен 1."}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-base">
         <label className={ui.label}>
           Подписи
           <select
@@ -420,17 +435,7 @@ export function Lesson({
             ))}
           </select>
         </label>
-        <label>
-          Масштаб{" "}
-          <input
-            type="range"
-            min="1"
-            max="5"
-            step=".25"
-            value={zoom}
-            onChange={(e) => setZoom(+e.target.value)}
-          />
-        </label>
+        <Zoom value={zoom} set={setZoom} />
         <label>
           <input
             type="checkbox"
@@ -510,9 +515,21 @@ export function Lesson({
             : "Обратная динамика. Все соседи берутся с шага t − 1, обновление одновременное."}
         </p>
       )}
-      <div className={prev && id ? "grid gap-3 xl:grid-cols-[1.4fr_1fr]" : ""}>
+      <div
+        className={
+          prev && id
+            ? relax
+              ? "grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]"
+              : "grid gap-4"
+            : ""
+        }
+      >
         <div className="min-w-0">
-          <div className={!relax && prev ? "grid gap-2 2xl:grid-cols-2" : ""}>
+          <div
+            className={
+              !relax && prev ? "grid gap-3 lg:grid-cols-2 [&>div]:min-w-0" : ""
+            }
+          >
             {!relax && prev && (
               <div>
                 До · t = {index - 1}
@@ -533,7 +550,7 @@ export function Lesson({
             подробностей.
           </small>
           {selected && (
-            <p className="my-2 text-sm">
+            <p className="my-2 text-base">
               <b>
                 {selected} · {classNames[classes[selected]]} · {state(selected)}
               </b>{" "}
@@ -550,7 +567,7 @@ export function Lesson({
           )}
         </div>
         {prev && id && (
-          <div className="min-w-0 overflow-auto rounded-lg bg-white p-3 text-sm [overflow-wrap:anywhere]">
+          <div className="min-w-0 overflow-auto rounded-lg bg-white p-4 text-base 2xl:text-lg [overflow-wrap:anywhere]">
             <p>pᵢⱼ = wᵢⱼ / Σ wᵢₖ</p>
             <b>
               {id} · {relax ? "Xᵢ = Σ pᵢⱼ Xⱼ" : "Xᵢ(t) = Σ pᵢⱼ Xⱼ(t − 1)"}
@@ -592,6 +609,155 @@ export function Lesson({
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function Exact({
+  graph,
+  classes,
+  classNames,
+  frame,
+}: LessonGraph & {
+  frame: Extract<Step, { stage: string }>;
+}) {
+  const [zoom, setZoom] = useState(1);
+  const [metric, setMetric] = useState<"P" | "Q" | "D">("P");
+  const [selected, setSelected] = useState(
+    graph.start_id ?? graph.vertices[0]?.id,
+  );
+  const [weights, setWeights] = useState(false);
+  if (graph.vertices.length > 500 || graph.edges.length > 2000)
+    return <p>Граф скрыт из-за размера. Значения доступны в таблице.</p>;
+  const solved = frame.stage === "solution";
+  const key = solved ? metric : "P";
+  const value = (id: string) =>
+    frame.stage === "solution"
+      ? frame.by_vertex[id][key]
+      : Object.hasOwn(frame.probabilities, id)
+        ? frame.probabilities[id]
+        : undefined;
+  const badges = Object.fromEntries(
+    graph.vertices.map(({ id }) => {
+      const n = value(id);
+      const label = key + " " + (n === undefined ? "?" : +n.toPrecision(4));
+      return [
+        id,
+        {
+          label: graph.vertices.length > 20 && selected !== id ? "" : label,
+          mark: "",
+          info: label,
+          pending: n === undefined && id !== selected,
+        },
+      ];
+    }),
+  );
+  const vertex = graph.vertices.find((v) => v.id === selected);
+  const links =
+    vertex && !vertex.role && classes[selected] !== "black"
+      ? outgoing(graph, selected)
+      : [];
+  const term = (v: string) => {
+    const x = value(v);
+    return x === undefined ? key + "(" + v + ")" : fmt(x);
+  };
+  return (
+    <div className="my-3 rounded-xl bg-[#f4f8f6] p-3">
+      <div className="flex flex-wrap items-center gap-4">
+        <Zoom value={zoom} set={setZoom} />
+        <label>
+          Вероятность{" "}
+          <select
+            className={ui.field}
+            aria-label="Вероятность"
+            value={key}
+            disabled={!solved}
+            onChange={(e) => setMetric(e.target.value as typeof metric)}
+          >
+            <option value="P">P · зелёная цель</option>
+            <option value="Q">Q · красная цель</option>
+            <option value="D">D · цели недостижимы</option>
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={weights}
+            onChange={(e) => setWeights(e.target.checked)}
+          />{" "}
+          Веса
+        </label>
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)]">
+        <GraphDrawing
+          graph={graph}
+          classes={classes}
+          classNames={classNames}
+          path={[]}
+          current={selected}
+          focus={links.length ? selected : undefined}
+          inspect={setSelected}
+          weights={weights}
+          badges={badges}
+          zoom={zoom}
+          angle={32}
+          layers={false}
+          coordinateLabels={false}
+        />
+        <div className="my-3 min-w-0 rounded-xl bg-white p-4 tabular-nums">
+          <h3 className={ui.subheading}>
+            {solved ? "Решение системы" : "Составление системы"}
+          </h3>
+          <p>
+            {solved
+              ? "Показаны вероятности без ограничения числа шагов."
+              : "Известные значения P подписаны. Знак ? обозначает неизвестную вероятность."}
+          </p>
+          <p className={ui.note}>
+            Выберите вершину на графе. Синий контур отмечает выбор.
+          </p>
+          {vertex && (
+            <>
+              <p className="my-3 border-t pt-3 font-semibold">
+                Вершина {selected} · {classNames[classes[selected]]}
+              </p>
+              {frame.stage === "solution" && (
+                <div className="flex flex-wrap gap-3">
+                  {(["P", "Q", "D"] as const).map((k) => (
+                    <b key={k} className={k === key ? "text-[#196b58]" : ""}>
+                      {k} = {fmt(frame.by_vertex[selected][k])}
+                    </b>
+                  ))}
+                </div>
+              )}
+              {!!links.length && (
+                <>
+                  <p className="my-2">Вероятность по первому шагу</p>
+                  <p className="rounded-lg bg-[#edf6f3] p-3 font-semibold">
+                    {key}({selected}) ≈{" "}
+                    {links
+                      .map((l) => fmt(l.p) + " × " + term(l.to))
+                      .join(" + ")}
+                    {value(selected) !== undefined && " ≈ " + term(selected)}
+                  </p>
+                  <div className="mt-2 max-h-48 overflow-auto">
+                    {links.map((l) => (
+                      <div key={l.to}>
+                        {selected} → {l.to} · вес {l.w} · p ≈ {fmt(l.p)}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+              {!links.length && (
+                <p>
+                  Значение фиксировано. {key}({selected}) = {term(selected)}
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

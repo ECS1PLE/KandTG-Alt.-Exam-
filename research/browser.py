@@ -236,6 +236,73 @@ def check(page, folder):
     print("Проверки браузера пройдены")
 
 
+def check_interaction(page, folder):
+    page.goto("http://127.0.0.1:8098/")
+    page.set_default_timeout(12000)
+
+    def click(text):
+        page.get_by_role("button", name=text, exact=True).first.click()
+
+    click("Открыть пример")
+    vertex = page.locator('[data-vertex="2"]').first
+    vertex.wait_for()
+    original = vertex.get_attribute("transform")
+    link = page.locator('[data-edge="2"] path').first
+    before = link.get_attribute("d")
+    click("Увеличить")
+    page.get_by_text("125%", exact=True).wait_for()
+    center = vertex.locator("circle").last
+    center.scroll_into_view_if_needed()
+    box = center.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 75, y - 45, steps=6)
+    page.mouse.up()
+    moved = vertex.get_attribute("transform")
+    assert original != moved and link.get_attribute("d") != before
+    click("Вписать")
+    assert vertex.get_attribute("transform") == moved
+    click("Рассчитать")
+    page.get_by_text("Расчёт завершён.", exact=True).wait_for()
+    result = page.locator('[data-vertex="2"]').last
+    assert result.get_attribute("transform") == moved and "P 0.5" in result.text_content()
+    click("К началу")
+    assert "P ?" in result.text_content() and result.get_attribute("transform") == moved
+    click("Вперёд")
+    page.get_by_label("Вероятность", exact=True).select_option("Q")
+    assert "Q 0.5" in result.text_content()
+    with page.expect_download() as job:
+        click("Сохранить граф и расчёт")
+    path = folder / "position.json"
+    job.value.save_as(path)
+    click("Сбросить вид")
+    assert vertex.get_attribute("transform") == original
+    page.locator("input[type=file]").set_input_files(path)
+    page.get_by_text("Расчёт восстановлен из файла", exact=False).wait_for()
+    assert vertex.get_attribute("transform") == moved
+    for width in (390, 768, 1280, 1600, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1280, "height": 720})
+    click("Эксперимент Пойа · бесконечная решётка")
+    page.get_by_label("Горизонты").select_option("single")
+    click("Выбрать 1 млн · 2D и 3D")
+    assert page.get_by_label("Испытания").input_value() == "1000000"
+    assert page.locator('[name="list"]').input_value().endswith("150")
+    page.locator('[name="engine"]').select_option("bits")
+    page.get_by_label("Испытания").fill("100")
+    page.locator('[name="list"]').fill(" ".join(map(str, range(1, 501))))
+    click("Запустить эксперимент")
+    page.get_by_text("Готово", exact=False).first.wait_for()
+    click("Следующие 100")
+    page.get_by_text("101–200 из 1000").wait_for()
+    with page.expect_download() as job:
+        click("CSV")
+    assert len(Path(job.value.path()).read_text().splitlines()) == 1001
+    print("Перетаскивание, кадры, адаптивность и экспорт проверены")
+
+
 def check_replay(page, folder):
     requests = []
     errors = []
@@ -370,6 +437,7 @@ if __name__ == "__main__":
             )
             page = browser.new_page()
             try:
+                check_interaction(page, Path(tmp))
                 check_replay(page, Path(tmp))
                 check(page, Path(tmp))
             except Exception:

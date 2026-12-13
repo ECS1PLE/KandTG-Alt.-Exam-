@@ -7,11 +7,11 @@
   <link rel="stylesheet" href="/assets/app.css">
   <script defer src="/assets/app.js"></script>
 </head>
-<body class="bg-[#f1f5f4] font-sans text-base leading-normal text-[#203d39]">
+<body class="bg-[#f1f5f4] font-sans text-base 2xl:text-lg leading-normal text-[#203d39]">
   <form hidden>{% csrf_token %}</form>
   {{ labels|json_script:"labels" }}
   {{ class_names|json_script:"class-names" }}
   {{ defaults|json_script:"defaults" }}
-  <main id="root" class="mx-auto mb-20 mt-7 w-[96%] max-w-[940px]"></main>
+  <main id="root" class="mx-auto mb-20 mt-4 w-full max-w-[1920px] px-2 sm:px-5 2xl:px-8 [overflow-wrap:anywhere]"></main>
 </body>
 </html>

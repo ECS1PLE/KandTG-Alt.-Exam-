@@ -212,9 +212,9 @@ export function Results({
       >
         На весь экран / Esc
       </button>
-      <h2 className="mb-1 text-lg font-bold">Результаты</h2>
+      <h2 className="mb-1 text-2xl font-bold">Результаты</h2>
       {result && "return_probability" in result && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-[#eaf5ee] p-2 text-sm">
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-[#eaf5ee] p-2 text-base">
           <h3 className="font-semibold">Итог для старта {start}</h3>
           <ReturnEstimate estimate={result} />
           {!!result.trajectory.length && (
@@ -236,7 +236,7 @@ export function Results({
         </div>
       )}
       {result && !("return_probability" in result) && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-[#eaf5ee] p-2 text-sm">
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 rounded-lg bg-[#eaf5ee] p-2 text-base">
           <h3 className="font-semibold">Итог для старта {start}</h3>
           <strong>
             {Object.entries(outcomeLabels)
@@ -266,7 +266,7 @@ export function Results({
       )}
       {item && (
         <>
-          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-white py-1 text-sm">
+          <div className="lg:sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-white py-1 text-base">
             <Playback index={index} length={history.length} select={select} />
             <label className={ui.label}>
               История расчёта{" "}

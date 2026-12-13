@@ -1,3 +1,4 @@
+import { Placement, readPoints } from "./Viewport";
 import { replay } from "./replay";
 import { expand } from "./frames";
 import { Lattice } from "./Lattice";
@@ -292,9 +293,20 @@ function App() {
     );
   }
   return (
-    <>
-      <header>
-        <h1 className="mb-5 text-[clamp(30px,5vw,47px)] font-bold leading-tight tracking-[-0.05em]">
+    <Placement.Provider
+      value={{
+        points: readPoints(doc?.view?.positions2d),
+        save: (points) => {
+          if (!doc || blocked) return;
+          const positions2d = [...points].map(([id, xy]) => [id, ...xy]);
+          const next = { ...doc, view: { ...doc.view, positions2d } };
+          setDoc(next);
+          if (expanded) setRaw(JSON.stringify(next, null, 2));
+        },
+      }}
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[clamp(28px,3vw,42px)] font-bold leading-tight tracking-[-0.05em]">
           Графы и вероятности
         </h1>
         <div className={ui.controls}>
@@ -656,7 +668,7 @@ function App() {
           )}
         </>
       )}
-    </>
+    </Placement.Provider>
   );
 }
 

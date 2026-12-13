@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import * as ui from "./ui";
 import { stream } from "./api";
@@ -194,6 +195,7 @@ function Chart({
 function Report({ rows }: { rows: Row[] }) {
   const [hidden, setHidden] = useState<number[]>([]);
   const [log, setLog] = useState(true);
+  const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<Metric>("dimension");
   const [order, setOrder] = useState(1);
   const [notice, setNotice] = useState("");
@@ -221,13 +223,14 @@ function Report({ rows }: { rows: Row[] }) {
             <input
               type="checkbox"
               checked={!hidden.includes(r.dimension)}
-              onChange={(e) =>
+              onChange={(e) => {
+                setOffset(0);
                 setHidden(
                   e.target.checked
                     ? hidden.filter((d) => d !== r.dimension)
                     : [...hidden, r.dimension],
-                )
-              }
+                );
+              }}
             />{" "}
             {r.dimension}D · seed {r.seed} · {r.engine} ·{" "}
             {r.series_seconds.toFixed(3)} с · {r.steps} шагов ·{" "}
@@ -262,7 +265,7 @@ function Report({ rows }: { rows: Row[] }) {
                     {last.map((r) => (
                       <div
                         key={r.dimension}
-                        className="flex items-center gap-2 text-sm"
+                        className="flex items-center gap-2 text-base"
                       >
                         <span>{r.dimension}D</span>
                         <meter
@@ -279,24 +282,49 @@ function Report({ rows }: { rows: Row[] }) {
               },
             )}
           </details>
-          <Chart rows={shown} deviation={false} log={false} />
-          <label>
-            <input
-              type="checkbox"
-              checked={log}
-              onChange={(e) => setLog(e.target.checked)}
-            />{" "}
-            Логарифмическая шкала отклонения
-          </label>
-          <Chart rows={shown} deviation log={log} />
-          <div className="my-3 overflow-auto">
-            <table className="whitespace-nowrap text-right text-sm tabular-nums [&_td]:p-2 [&_th]:p-2">
-              <thead>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <Chart rows={shown} deviation={false} log={false} />
+            <div className="flex min-w-0 flex-col-reverse justify-end">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={log}
+                  onChange={(e) => setLog(e.target.checked)}
+                />{" "}
+                Логарифмическая шкала отклонения
+              </label>
+              <Chart rows={shown} deviation log={log} />
+            </div>
+          </div>
+          {sorted.length > 100 && (
+            <div className="my-2 flex flex-wrap items-center gap-3 tabular-nums">
+              <button
+                className={ui.button}
+                disabled={!offset}
+                onClick={() => setOffset(offset - 100)}
+              >
+                Предыдущие 100
+              </button>
+              {offset + 1}–{Math.min(offset + 100, sorted.length)} из{" "}
+              {sorted.length}
+              <button
+                className={ui.button}
+                disabled={offset + 100 >= sorted.length}
+                onClick={() => setOffset(offset + 100)}
+              >
+                Следующие 100
+              </button>
+            </div>
+          )}
+          <div key={offset} className="my-3 max-h-[60vh] overflow-auto">
+            <table className="whitespace-nowrap text-right text-base tabular-nums [&_td]:p-2 [&_th]:p-2">
+              <thead className="sticky top-0 bg-white">
                 <tr>
                   {Object.entries(columns).map(([k, label]) => (
                     <th key={k}>
                       <button
                         onClick={() => {
+                          setOffset(0);
                           setOrder(sort === k ? -order : 1);
                           setSort(k as Metric);
                         }}
@@ -308,7 +336,7 @@ function Report({ rows }: { rows: Row[] }) {
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((r) => (
+                {sorted.slice(offset, offset + 100).map((r) => (
                   <tr key={r.dimension + "-" + r.horizon}>
                     {(Object.keys(columns) as Metric[]).map((k) => (
                       <td key={k}>
@@ -529,11 +557,45 @@ export function Lattice() {
           >
             Остановить
           </button>
+          <button
+            className={ui.button}
+            disabled={busy}
+            type="button"
+            onClick={(e) => {
+              const form = e.currentTarget.form!;
+              flushSync(() => setMode("list"));
+              setRows([]);
+              setStatus("Параметры выбраны. Нажмите «Запустить эксперимент».");
+              for (const [name, value] of Object.entries({
+                dim: "0",
+                trials: "1000000",
+                engine: "numba",
+                seed: "42",
+                list: "10 20 50 100 150",
+              })) {
+                const input = form.elements.namedItem(name);
+                if (
+                  input instanceof HTMLInputElement ||
+                  input instanceof HTMLSelectElement
+                )
+                  input.value = value;
+              }
+            }}
+          >
+            Выбрать 1 млн · 2D и 3D
+          </button>
           <button className={ui.button} disabled={busy} type="reset">
             Сбросить параметры
           </button>
-          <span role="status">{status}</span>
+          <span className="font-semibold tabular-nums" role="status">
+            {status}
+          </span>
         </div>
+        <p className={ui.note + " mt-3"}>
+          Лимит веба — 300 млн шагов. Для 1 млн испытаний на каждую решётку
+          выбирайте H ≤ 150 при сравнении или H ≤ 300 для одной размерности.
+          Первый запуск Numba включает компиляцию.
+        </p>
       </form>
       {!!rows.length && <Report rows={rows} />}
     </>

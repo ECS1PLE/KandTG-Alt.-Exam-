@@ -1,0 +1,12 @@
+.git
+.venv
+node_modules
+webapp/build
+research/defense
+**/__pycache__
+**/*.pyc
+**/.env*
+**/*.pem
+**/*.key
+*.zip
+*.patch

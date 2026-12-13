@@ -1,3 +1,4 @@
+import { Placement, Viewport, Zoom, type Point } from "./Viewport";
 import { Context, type Menu } from "./Context";
 import { json } from "./api";
 import * as ui from "./ui";
@@ -21,6 +22,8 @@ type GraphProps = {
   weights?: boolean;
   zoom?: number;
   manual?: boolean;
+  localPoints?: Map<string, Point>;
+  saveLocal?: (points: Map<string, Point>) => void;
   focus?: string;
   pick?: (id?: string) => void;
   gap?: number;
@@ -118,6 +121,8 @@ export function GraphDrawing({
   weights,
   zoom = 1,
   manual,
+  localPoints,
+  saveLocal,
   focus,
   pick,
   gap,
@@ -144,17 +149,68 @@ export function GraphDrawing({
     () => (layout ? null : locations(graph.vertices, angle)),
     [graph.vertices, layout, angle],
   );
-  const positions = layout?.positions ?? flat!.positions;
   const arrow = React.useId().replaceAll(":", "");
   const width = layout?.width ?? 640,
     height = layout?.height ?? 280;
+  const placement = React.useContext(Placement);
+  const points = localPoints ?? placement.points;
+  const [preview, setPreview] = useState<{ id: string; point: Point }>();
+  const drag = React.useRef<{
+    pointer: number;
+    id: string;
+    x: number;
+    y: number;
+    origin: Point;
+    point?: Point;
+    inverse: DOMMatrix;
+  } | null>(null);
+  const moved = React.useRef(false);
+  const positions = new Map(layout?.positions ?? flat!.positions);
+  for (const [id, point] of points) {
+    if (positions.has(id)) positions.set(id, point);
+  }
+  if (preview) positions.set(preview.id, preview.point);
+  function finish(e: React.PointerEvent<SVGSVGElement>, commit: boolean) {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    drag.current = null;
+    setPreview(undefined);
+    if (commit && d.point && menu) {
+      (saveLocal ?? placement.save)(new Map(points).set(d.id, d.point));
+    }
+  }
   return (
-    <div className="max-h-[65vh] overflow-auto">
+    <Viewport zoom={zoom} ratio={(height + 40) / (width + 40)}>
       <svg
-        style={{
-          width: zoom * 100 + "%",
-          maxHeight: zoom > 1 || layout ? "none" : undefined,
-          minWidth: layout ? width * zoom : undefined,
+        onPointerDownCapture={() => {
+          moved.current = false;
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || d.pointer !== e.pointerId) return;
+          const dx = e.clientX - d.x,
+            dy = e.clientY - d.y;
+          if (!d.point && Math.hypot(dx, dy) < 4) return;
+          moved.current = true;
+          const delta = new DOMPoint(dx, dy, 0, 0).matrixTransform(d.inverse);
+          const start = layout
+            ? Math.floor(d.origin[0] / layout.panelWidth) * layout.panelWidth
+            : 0;
+          const stop = start + (layout?.panelWidth ?? width);
+          d.point = [
+            Math.max(start + 18, Math.min(stop - 18, d.origin[0] + delta.x)),
+            Math.max(
+              layout ? 48 : 16,
+              Math.min(height - 16, d.origin[1] + delta.y),
+            ),
+          ];
+          setPreview({ id: d.id, point: d.point });
+        }}
+        onPointerUp={(e) => finish(e, true)}
+        onLostPointerCapture={(e) => finish(e, false)}
+        onPointerCancel={(e) => finish(e, false)}
+        onClickCapture={(e) => {
+          if (moved.current) e.stopPropagation();
         }}
         onDoubleClick={(e) => {
           if (
@@ -178,7 +234,7 @@ export function GraphDrawing({
         }}
         onClick={() => pick?.()}
         id={current === undefined || badges ? undefined : "poya-trajectory"}
-        className={ui.diagram}
+        className="block h-full w-full select-none text-[14px] font-medium"
         viewBox={[-20, -12, width + 40, height + 40].join(" ")}
         role="img"
         aria-label="Граф и выбранный маршрут"
@@ -288,6 +344,7 @@ export function GraphDrawing({
         })}
         {path.length > 0 && (
           <polyline
+            pointerEvents="none"
             points={path.map((id) => positions.get(id)!.join(",")).join(" ")}
             fill="none"
             stroke="#2267c2"
@@ -301,6 +358,34 @@ export function GraphDrawing({
             <g
               key={v.id}
               data-vertex={v.id}
+              className={
+                menu
+                  ? "touch-none cursor-grab active:cursor-grabbing"
+                  : inspect
+                    ? "cursor-pointer"
+                    : ""
+              }
+              onPointerDown={(e) => {
+                if (
+                  !menu ||
+                  e.button !== 0 ||
+                  !e.isPrimary ||
+                  e.shiftKey ||
+                  drag.current
+                )
+                  return;
+                const matrix = e.currentTarget.ownerSVGElement?.getScreenCTM();
+                if (!matrix) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = {
+                  pointer: e.pointerId,
+                  id: v.id,
+                  x: e.clientX,
+                  y: e.clientY,
+                  origin: [x, y],
+                  inverse: matrix.inverse(),
+                };
+              }}
               opacity={badge?.pending ? 0.55 : 1}
               onContextMenu={(e) => {
                 if (menu) {
@@ -338,9 +423,9 @@ export function GraphDrawing({
               )}
               {badge?.label && (
                 <text
-                  y="33"
+                  y="37"
                   textAnchor="middle"
-                  fontSize="13"
+                  fontSize="14"
                   fontWeight="bold"
                   style={{
                     paintOrder: "stroke",
@@ -391,7 +476,7 @@ export function GraphDrawing({
           );
         })}
       </svg>
-    </div>
+    </Viewport>
   );
 }
 
@@ -444,6 +529,9 @@ export function GraphPanel({
     graph.vertices.length > 0 &&
     graph.vertices.every((v) => v.coordinates);
   const [mode, setMode] = useState("auto");
+  const [angle, setAngle] = useState(32);
+  const placement = React.useContext(Placement);
+  const [localPoints, setLocalPoints] = useState(new Map<string, Point>());
   const [gap, setGap] = useState(0);
   const [menu, setMenu] = useState<Menu>();
   const [zoom, setZoom] = useState(1);
@@ -460,6 +548,9 @@ export function GraphPanel({
   const [weight, setWeight] = useState("1");
   const [both, setBoth] = useState(false);
   const layers = mode === "layers" || (mode === "auto" && is3d);
+  React.useEffect(() => {
+    setLocalPoints(new Map());
+  }, [mode, angle, gap, layer, adjacent, custom]);
   function cancel() {
     setSource(undefined);
     setTarget(undefined);
@@ -576,7 +667,6 @@ export function GraphPanel({
     cancel();
   }
   const [coordinateLabels, setCoordinateLabels] = useState(is3d);
-  const [angle, setAngle] = useState(32);
   const [input, setInput] = useState("[]");
   const [route, setRoute] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -630,7 +720,7 @@ export function GraphPanel({
   );
   return (
     <>
-      <div className={ui.controls + " mt-3"}>
+      <div className="my-3 flex flex-wrap items-center gap-4">
         <label className={ui.label}>
           Вид графа
           <select
@@ -717,19 +807,7 @@ export function GraphPanel({
             Координаты вершин
           </label>
         )}
-      </div>
-      <div className={ui.controls}>
-        <label>
-          Масштаб{" "}
-          <input
-            type="range"
-            min="1"
-            max="4"
-            step=".25"
-            value={zoom}
-            onChange={(e) => setZoom(+e.target.value)}
-          />
-        </label>
+        <Zoom value={zoom} set={setZoom} />
         <label>
           <input
             type="checkbox"
@@ -751,6 +829,9 @@ export function GraphPanel({
         <button
           className={ui.button}
           onClick={() => {
+            setLocalPoints(new Map());
+            if (!is3d && !custom && placement.points.size && change)
+              placement.save(new Map());
             setMode("auto");
             setLayer(initialLayer);
             setAngle(32);
@@ -783,6 +864,8 @@ export function GraphPanel({
       ) : (
         <GraphDrawing
           zoom={zoom}
+          localPoints={is3d || custom ? localPoints : undefined}
+          saveLocal={is3d || custom ? setLocalPoints : undefined}
           weights={weights}
           manual={!!custom}
           menu={
@@ -812,6 +895,11 @@ export function GraphPanel({
       )}
       {change && (
         <small className={ui.note}>
+          Тяните за вершину для перемещения, за фон для прокрутки при
+          увеличении.{" "}
+          {is3d || custom
+            ? "Для этого вида позиции временные."
+            : "Расположение сохраняется в JSON."}{" "}
           Двойной клик по фону добавляет вершину, правая кнопка открывает меню.
           Shift + клик по двум вершинам создаёт или меняет переход. Esc отменяет
           выбор. Петли запрещены.
