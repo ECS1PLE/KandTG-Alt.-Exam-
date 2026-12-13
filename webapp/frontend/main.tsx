@@ -29,7 +29,7 @@ const methods: Record<Method, string> = {
   relaxation: "Последовательная релаксация",
   monte_carlo: "Монте-Карло",
   finite_horizon: "Конечный горизонт",
-  polya: "Эксперимент Пойа",
+  poya: "Эксперимент Пойа",
 };
 interface Output {
   history: Step[];
@@ -605,7 +605,7 @@ function App() {
                     </label>
                   ))}
               </div>
-              {method === "polya" && (
+              {method === "poya" && (
                 <p className={ui.note + " mt-3"}>
                   Оценка возврата в старт за заданное число шагов. Переходы
                   учитывают веса рёбер. Цвет цели не останавливает блуждание.

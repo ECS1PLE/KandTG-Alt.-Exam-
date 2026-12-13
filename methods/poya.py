@@ -3,7 +3,7 @@ from random import Random
 from .probability import normalize_weights, sampler
 
 
-def polya_events(graph, parameters, start, history_mode="full", check=None):
+def poya_events(graph, parameters, start, history_mode="full", check=None):
     transitions = normalize_weights(graph, absorbing_goals=False)
     choose = sampler(transitions)
     random = Random(parameters["seed"])

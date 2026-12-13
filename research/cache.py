@@ -15,7 +15,7 @@ def run():
             command = [
                 sys.executable,
                 "main.py",
-                "polya",
+                "poya",
                 "--dimension",
                 "2",
                 "--trials",

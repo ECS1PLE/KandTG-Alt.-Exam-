@@ -95,7 +95,7 @@ def run():
                     label=f"{d}D · интервал",
                 )
         ax.set_ylim(bottom=0)
-        save(ax, "polya_" + mode)
+        save(ax, "poya_" + mode)
     ax = chart(
         "Ошибка относительно точного результата",
         "Numba   /   H = 100   /   seed = 42   /   одна реализация на каждое N",

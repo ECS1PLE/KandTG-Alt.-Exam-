@@ -94,12 +94,12 @@ class LatticeTests(unittest.TestCase):
             return p.stdout
 
         cli("--help")
-        cli("polya", "--dimension", "1", code=2)
-        cli("polya", "--trials", code=2)
+        cli("poya", "--dimension", "1", code=2)
+        cli("poya", "--trials", code=2)
         cli("--fast", code=2)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
-            args = ["polya-convergence", "--dimensions", "2", "3", "--horizons", "2", "4", "--json"]
+            args = ["poya-convergence", "--dimensions", "2", "3", "--horizons", "2", "4", "--json"]
             a = json.loads(cli(*args, "--output", path / "a.csv"))
             with (path / "a.csv").open() as f:
                 self.assertEqual(
@@ -126,14 +126,14 @@ class LatticeTests(unittest.TestCase):
 
     def test_history(self):
         g, _ = load_document("examples/example1_line5.json")
-        for method in ("relaxation", "finite_horizon", "monte_carlo", "exact", "polya"):
+        for method in ("relaxation", "finite_horizon", "monte_carlo", "exact", "poya"):
             run = solve(g, method)
             doc = {"schema_version": 1, "graph": g.to_dict(), "run": run}
             self.assertEqual(decode_document(export_document(doc))[1]["run"], run)
             for mode in ("summary", "none"):
                 other = solve(g, method, history_mode=mode)
                 expected = run["result"].copy()
-                if method == "polya":
+                if method == "poya":
                     expected["trajectory"] = []
                 self.assertEqual(expected, other["result"])
                 if mode == "none":

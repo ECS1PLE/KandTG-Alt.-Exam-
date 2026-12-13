@@ -21,7 +21,7 @@ def convert_run(run, ids, vertex_id):
         converted['start_id'] = vertex_id(run['start_id'])
     if 'result' in run:
         converted['result'] = convert_values(run['result'])
-        if run.get('method') == 'polya' and 'trajectory' in run['result']:
+        if run.get('method') == 'poya' and 'trajectory' in run['result']:
             trajectory = run['result']['trajectory']
             require(isinstance(trajectory, list),
                     'INVALID_FORMAT', 'Траектория должна содержать ID вершин.', 'run.result.trajectory')

@@ -212,7 +212,7 @@ class History(unittest.TestCase):
     def test_disconnect(self):
         for method, p in [
             ("monte_carlo", dict(samples=10**8)),
-            ("polya", dict(samples=10**8)),
+            ("poya", dict(samples=10**8)),
             ("finite_horizon", dict(T=10**7)),
             ("relaxation", dict(max_iterations=10**7, tolerance=1e-18)),
         ]:
@@ -231,5 +231,5 @@ class History(unittest.TestCase):
 
     def test_cancel_none(self):
         with self.assertRaises(GraphError) as error:
-            solve(self.g, "polya", {"samples": 10000}, cancel=lambda: True, history_mode="none")
+            solve(self.g, "poya", {"samples": 10000}, cancel=lambda: True, history_mode="none")
         self.assertEqual(error.exception.code, "CANCELLED")

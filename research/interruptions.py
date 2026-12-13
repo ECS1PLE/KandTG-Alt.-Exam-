@@ -41,7 +41,7 @@ def run():
             sync_playwright() as pw,
         ):
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-            for method in ("monte_carlo", "polya", "lattice"):
+            for method in ("monte_carlo", "poya", "lattice"):
                 for action in ("stop", "reload", "close"):
                     began, finished, stopped = threading.Event(), threading.Event(), threading.Event()
                     page = browser.new_page()

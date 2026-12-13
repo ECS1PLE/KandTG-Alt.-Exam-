@@ -15,17 +15,17 @@
     "observed_s": 0.4308934160001172
   },
   {
-    "method": "polya",
+    "method": "poya",
     "action": "stop",
     "observed_s": 0.4128235890000269
   },
   {
-    "method": "polya",
+    "method": "poya",
     "action": "reload",
     "observed_s": 0.4412765770000533
   },
   {
-    "method": "polya",
+    "method": "poya",
     "action": "close",
     "observed_s": 0.43024899300007746
   },

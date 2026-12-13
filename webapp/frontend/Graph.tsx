@@ -177,7 +177,7 @@ export function GraphDrawing({
           menu({ point });
         }}
         onClick={() => pick?.()}
-        id={current === undefined || badges ? undefined : "polya-trajectory"}
+        id={current === undefined || badges ? undefined : "poya-trajectory"}
         className={ui.diagram}
         viewBox={[-20, -12, width + 40, height + 40].join(" ")}
         role="img"

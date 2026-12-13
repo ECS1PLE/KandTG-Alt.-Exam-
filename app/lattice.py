@@ -8,7 +8,7 @@ from methods.lattice import experiment, prepare
 
 def register(parser):
     commands = parser.add_subparsers(dest="command")
-    for name in ("polya", "polya-convergence"):
+    for name in ("poya", "poya-convergence"):
         sub = commands.add_parser(name, help="Эксперимент Пойа на бесконечной решётке")
         group = sub.add_mutually_exclusive_group()
         group.add_argument("--dimension", type=int, default=2)
@@ -19,7 +19,7 @@ def register(parser):
         sub.add_argument("--json", action="store_true")
         sub.add_argument("--output", type=Path)
         sub.add_argument("--no-progress", action="store_true")
-        if name == "polya":
+        if name == "poya":
             sub.add_argument("--horizon", type=int, default=1000)
         else:
             sub.add_argument("--horizons", type=int, nargs="+")
@@ -31,7 +31,7 @@ def register(parser):
 
 def run(args, parser):
     data = {k: v for k, v in vars(args).items() if v is not None}
-    if args.command == "polya-convergence":
+    if args.command == "poya-convergence":
         if args.min is not None or args.max is not None:
             if args.horizons:
                 parser.error("Выберите диапазон или список горизонтов.")

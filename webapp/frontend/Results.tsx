@@ -4,8 +4,8 @@ import { Lesson, Playback, type LessonGraph } from "./Lesson";
 import * as ui from "./ui";
 import type {
   VertexValues,
-  PolyaEstimate,
-  PolyaResult,
+  PoyaEstimate,
+  PoyaResult,
   Probabilities,
   RelaxationStep,
   Result,
@@ -14,13 +14,13 @@ import type {
 
 const format = (value: number) => Number(value.toPrecision(8)).toString();
 const outcomeLabels = { P: "P", Q: "Q", D: "Невозможно", timeout: "Не успели" };
-const trajectoryOutcomes: Record<PolyaResult["trajectory_status"], string> = {
+const trajectoryOutcomes: Record<PoyaResult["trajectory_status"], string> = {
   returned: "возврат в старт",
   dead_end: "тупик",
   step_limit: "достигнут лимит шагов",
 };
 
-function ReturnEstimate({ estimate }: { estimate: PolyaEstimate }) {
+function ReturnEstimate({ estimate }: { estimate: PoyaEstimate }) {
   return (
     <p className="my-3">
       Доля возвратов {format(estimate.return_probability)} · {estimate.returns}{" "}
@@ -227,7 +227,7 @@ export function Results({
               </p>
               <a
                 className="mt-2 inline-block text-[#196396] underline"
-                href="#polya-trajectory"
+                href="#poya-trajectory"
               >
                 Траектория на графе
               </a>

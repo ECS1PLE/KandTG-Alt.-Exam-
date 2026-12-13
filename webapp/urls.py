@@ -3,8 +3,8 @@ from . import views
 
 urlpatterns = [
     path("api/layout/", views.drawing),
-    path("api/polya/lattice/", views.lattice),
-    path("api/polya/convergence/", views.lattice),
+    path("api/poya/lattice/", views.lattice),
+    path("api/poya/convergence/", views.lattice),
     path('', views.index),
     path('api/examples/', views.examples),
     path('api/examples/<str:name>/', views.example),

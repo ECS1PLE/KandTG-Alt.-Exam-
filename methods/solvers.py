@@ -12,7 +12,7 @@ from .horizon import (
     steps,
     terminal_states,
 )
-from .polya import polya_events
+from .poya import poya_events
 from .probability import (
     OUTCOMES,
     build_system,
@@ -26,7 +26,7 @@ DEFAULTS = {
     'relaxation': {'tolerance': 1e-6, 'max_iterations': 10000},
     'monte_carlo': {'samples': 10000, 'seed': 42, 'max_steps': 1000, 'batch_size': 1000, 'demos': 1},
     'finite_horizon': {'T': 10, 'fast': False},
-    'polya': {'samples': 1000, 'seed': 42, 'max_steps': 100, 'batch_size': 100},
+    'poya': {'samples': 1000, 'seed': 42, 'max_steps': 100, 'batch_size': 100},
 }
 
 
@@ -196,8 +196,8 @@ def calculation_events(graph: Graph, method='exact', parameters=None, start_id=N
     start_id = graph.start_id if start_id is None else start_id
     require(type(start_id) is str and start_id in graph.by_id, 'INVALID_START',
             'Для расчёта выберите существующую стартовую вершину.', 'start_id')
-    if method == 'polya':
-        result = yield from polya_events(graph, parameters, start_id, history_mode, check)
+    if method == 'poya':
+        result = yield from poya_events(graph, parameters, start_id, history_mode, check)
     else:
         result = yield from absorption_events(graph, method, parameters, start_id, history_mode, check, packed)
     yield {'completed': {'method': method, 'start_id': start_id, 'parameters': parameters,

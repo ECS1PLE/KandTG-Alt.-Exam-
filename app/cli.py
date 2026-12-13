@@ -38,7 +38,7 @@ HELP = """Команды консоли:
   method relaxation tolerance=0.000001 max_iterations=10000
   method exact
   method finite_horizon T=10 [fast=1]
-  method polya samples=1000 seed=42 max_steps=100 batch_size=100
+  method poya samples=1000 seed=42 max_steps=100 batch_size=100
   run | result            запустить расчёт / показать результат
   history [номер]         история метода или одна итерация/шаг
   help | quit             справка / выход
@@ -178,7 +178,7 @@ class CLI:
                     emit=self.print_history_item, history_mode=history_mode)
         self.service.extra['run'] = run
         self.print(display_data(run['result']))
-        if method == 'polya':
+        if method == 'poya':
             self.print(f"Старт {run['start_id']}: доля возвратов={run['result']['return_probability']:.10g}")
         else:
             self.print(f"Старт {run['start_id']}: вероятность зелёной цели={run['result']['P']:.10g}")

@@ -1,5 +1,5 @@
 export type Method =
-  "exact" | "relaxation" | "monte_carlo" | "finite_horizon" | "polya";
+  "exact" | "relaxation" | "monte_carlo" | "finite_horizon" | "poya";
 
 export interface Vertex {
   id: string;
@@ -52,20 +52,20 @@ export interface RelaxationStep {
   max_delta: number;
 }
 
-export interface PolyaEstimate {
+export interface PoyaEstimate {
   trials: number;
   returns: number;
   return_probability: number;
 }
 
-export interface PolyaResult extends PolyaEstimate {
+export interface PoyaResult extends PoyaEstimate {
   trajectory: string[];
   trajectory_status: "returned" | "dead_end" | "step_limit";
 }
 
 export type Step =
   | RelaxationStep
-  | PolyaEstimate
+  | PoyaEstimate
   | { stage: "system"; unknowns: number; probabilities: Probabilities }
   | { stage: "solution"; by_vertex: VertexValues }
   | {
@@ -94,7 +94,7 @@ export type Step =
     });
 
 export type Result =
-  | PolyaResult
+  | PoyaResult
   | (Outcomes & {
       outcomes_by_vertex?: VertexValues;
       no_unknowns?: boolean;

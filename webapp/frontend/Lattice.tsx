@@ -327,7 +327,7 @@ function Report({ rows }: { rows: Row[] }) {
           <div className={ui.controls}>
             <button
               className={ui.button}
-              onClick={() => save("polya.csv", csv, "text/csv")}
+              onClick={() => save("poya.csv", csv, "text/csv")}
             >
               CSV
             </button>
@@ -335,7 +335,7 @@ function Report({ rows }: { rows: Row[] }) {
               className={ui.button}
               onClick={() =>
                 save(
-                  "polya.json",
+                  "poya.json",
                   JSON.stringify(sorted, null, 2),
                   "application/json",
                 )
@@ -409,7 +409,7 @@ export function Lattice() {
     setRows([]);
     try {
       for await (const p of stream<Progress>(
-        "/api/polya/lattice/",
+        "/api/poya/lattice/",
         params,
         c.signal,
       )) {

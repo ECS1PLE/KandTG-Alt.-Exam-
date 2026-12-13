@@ -33,7 +33,7 @@
 | Файлы | Изменение | Причина |
 |---|---|---|
 | main.py, app/cli.py, app/presentation.py, app/lattice.py | Демонстрации, выбор движка, вывод точных значений | Единые параметры CLI и веба |
-| methods/solvers.py, probability.py, polya.py, horizon.py в том же каталоге | Выбор ребра, режимы истории, критерии, диагностика и отмена | Скорость и правильное восстановление шага |
+| methods/solvers.py, probability.py, poya.py, horizon.py в том же каталоге | Выбор ребра, режимы истории, критерии, диагностика и отмена | Скорость и правильное восстановление шага |
 | methods/lattice.py, methods/accelerated.py, methods/renewal.py | Пакеты JIT, время возврата и точная проверка | Ускорение больших серий, контроль отсечения |
 | storage/numeric_ids.py | Двустороннее преобразование маршрутов демонстраций | Совместимость с числовыми ссылками |
 | webapp/views.py, webapp/streaming.py | Поток, контроль закрытия, поддержка packed | Завершение фонового расчёта при отключении |
@@ -80,9 +80,9 @@
 
 При N = 100 000 и H = 100 в 2D получено 0,58278 против точных 0,58322219. Ошибка выборки около 0,00044, а разрыв точного значения с пределом 1 равен 0,41678. В 3D получено 0,30988 против 0,31193751, соответственно около 0,00206 и 0,02860 относительно предела 0,34053733. Абсолютные ошибки нельзя просто складывать, поскольку случайное отклонение может иметь любой знак. Даже оценка чуть выше предела возможна в конечной выборке.
 
-[Данные CSV](../research/defense/series.csv) · [Данные JSON](../research/defense/series.json) · [Все изображения и замеры](../research/defense/). Девять пар PNG и SVG имеют имена polya_2, polya_3, polya_compare, polya_deviation, polya_wilson, error, engines, time и memory.
+[Данные CSV](../research/defense/series.csv) · [Данные JSON](../research/defense/series.json) · [Все изображения и замеры](../research/defense/). Девять пар PNG и SVG имеют имена poya_2, poya_3, poya_compare, poya_deviation, poya_wilson, error, engines, time и memory.
 
-![Сравнение размерностей](../research/defense/polya_compare.png)
+![Сравнение размерностей](../research/defense/poya_compare.png)
 
 ## 8. Проверки
 
@@ -112,8 +112,8 @@ python manage.py runserver 127.0.0.1:8000 --noreload
 ```sh
 python main.py --load examples/example1_line5.json
 python main.py --load examples/example1_line5.json --method finite_horizon --T 100 --fast
-python main.py polya --dimension 2 --trials 10000 --horizon 1000 --seed 42
-python main.py polya-convergence --dimensions 2 3 --trials 10000 --horizons 10 100 1000 10000 --seed 42 --engine numba --no-progress --output jit.csv
+python main.py poya --dimension 2 --trials 10000 --horizon 1000 --seed 42
+python main.py poya-convergence --dimensions 2 3 --trials 10000 --horizons 10 100 1000 10000 --seed 42 --engine numba --no-progress --output jit.csv
 python -m research.browser
 python -m research.interruptions
 python -m research.profile_cases

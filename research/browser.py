@@ -23,7 +23,7 @@ def check(page, folder):
         "response",
         lambda r: (
             errors.append(r.url)
-            if r.status >= 400 and not (r.status == 400 and r.url.endswith("/api/polya/lattice/"))
+            if r.status >= 400 and not (r.status == 400 and r.url.endswith("/api/poya/lattice/"))
             else None
         ),
     )
@@ -135,7 +135,7 @@ def check(page, folder):
     assert len(g.edges) == 9 and g.edges[-1].weight == 3
     page.locator("input[type=file]").set_input_files(path)
     see("Граф загружен")
-    for method in ("relaxation", "finite_horizon", "monte_carlo", "exact", "polya"):
+    for method in ("relaxation", "finite_horizon", "monte_carlo", "exact", "poya"):
         field("Метод").select_option(method)
         if method == "monte_carlo":
             field("Демонстраций (0–10)").fill("5")
@@ -258,7 +258,7 @@ def check_replay(page, folder):
         ("finite_horizon", "full"),
         ("monte_carlo", "full"),
         ("exact", "full"),
-        ("polya", "full"),
+        ("poya", "full"),
         ("relaxation", "summary"),
         ("finite_horizon", "summary"),
         ("monte_carlo", "none"),

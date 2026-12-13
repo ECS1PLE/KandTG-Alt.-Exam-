@@ -112,7 +112,7 @@ class APITests(unittest.TestCase):
         error, = [json.loads(chunk)['error'] for chunk in stream.streaming_content]
         self.assertEqual(error['path'], 'T')
 
-    def test_polya_weighted_returns_stream_and_numeric_trajectory(self):
+    def test_poya_weighted_returns_stream_and_numeric_trajectory(self):
         document = {'schema_version': 1, 'graph': {
             'start_id': 'start',
             'vertices': [{'id': 'start', 'role': 0}, {'id': 'goal', 'role': 1}, {'id': 'sink', 'role': 0}],
@@ -122,7 +122,7 @@ class APITests(unittest.TestCase):
                 {'source_id': 'goal', 'target_id': 'start', 'weight': 1},
             ],
         }}
-        payload = {'document': document, 'method': 'polya',
+        payload = {'document': document, 'method': 'poya',
                    'parameters': {'samples': 4, 'seed': 42, 'max_steps': 2, 'batch_size': 3}}
         stream = self.post('/api/run/events/', payload)
         messages = [json.loads(chunk) for chunk in stream.streaming_content]

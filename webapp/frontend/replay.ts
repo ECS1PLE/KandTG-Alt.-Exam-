@@ -57,7 +57,7 @@ export function replay(
     );
   const r = run.result,
     h: unknown[] = run.history;
-  if (method === "polya") {
+  if (method === "poya") {
     if (!numbers(r, returns) || !route(r.trajectory)) return;
   } else if (
     !numbers(r, outcomes) ||
@@ -153,7 +153,7 @@ export function replay(
                   d.draws.length + 1 === d.route.length,
               )))
         );
-      case "polya":
+      case "poya":
         return numbers(s, returns);
     }
   });
